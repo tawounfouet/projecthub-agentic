@@ -39,6 +39,7 @@ from projecthub.identity.interface.auth import (
     set_auth_cookies,
 )
 from projecthub.shared.http.dependencies import get_uow
+from projecthub.shared.http.emails import send_after_commit
 from projecthub.shared.uow import UnitOfWork
 
 logger = logging.getLogger("projecthub.identity")
@@ -310,13 +311,6 @@ def _limit_email_requests(request: Request, purpose: str, email: str) -> None:
     limiter.record_failure(key)
 
 
-async def _send_later(request: Request, message) -> None:
-    try:
-        await request.app.state.email_sender.send(message)
-    except Exception:
-        logger.exception("Échec de l'envoi d'un e-mail")
-
-
 @router.post("/magic-link", status_code=202, response_model=StatusResponse)
 async def magic_link(
     body: EmailBody, request: Request, uow: Uow, background: BackgroundTasks
@@ -333,7 +327,7 @@ async def magic_link(
     await uow.commit()
     if message is not None:
         # Envoi après la réponse : le temps de réponse ne dit pas si le compte existe.
-        background.add_task(_send_later, request, message)
+        await send_after_commit(request, background, message)
     return StatusResponse(status="email_sent_if_account", detail=SENT_IF_ACCOUNT)
 
 
@@ -369,7 +363,7 @@ async def password_reset(
     )
     await uow.commit()
     if message is not None:
-        background.add_task(_send_later, request, message)
+        await send_after_commit(request, background, message)
     return StatusResponse(status="email_sent_if_account", detail=SENT_IF_ACCOUNT)
 
 

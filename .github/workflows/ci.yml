@@ -70,6 +70,11 @@ jobs:
       - name: Tests (unitaires, API et intégration)
         run: uv run pytest
 
+      - name: Point d'entrée des aperçus Vercel (api/index.py)
+        env:
+          PROJECTHUB_ENVIRONMENT: preview
+        run: uv run python -c "import runpy; assert runpy.run_path('../api/index.py')['app']"
+
   frontend:
     name: Frontend (lint, typage, tests, build, contrat d'API)
     runs-on: ubuntu-latest

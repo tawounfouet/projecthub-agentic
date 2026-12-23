@@ -70,12 +70,42 @@ class ResendEmailSender:
         response.raise_for_status()
 
 
+class RedirectingEmailSender:
+    """Aperçus : chaque e-mail part vers la boîte de test, le destinataire prévu dans l'objet."""
+
+    def __init__(self, inner: EmailSender, redirect_to: str) -> None:
+        self._inner = inner
+        self._redirect_to = redirect_to
+
+    async def send(self, message: EmailMessage) -> None:
+        await self._inner.send(
+            EmailMessage(
+                to=self._redirect_to,
+                subject=f"[pour {message.to}] {message.subject}",
+                text=message.text,
+            )
+        )
+
+
+async def deliver(sender: EmailSender, message: EmailMessage) -> None:
+    """Envoi qui n'interrompt pas la requête : un échec est journalisé, pas propagé."""
+    try:
+        await sender.send(message)
+    except Exception:
+        logger.exception("Échec de l'envoi d'un e-mail")
+
+
 def build_email_sender(settings: Settings) -> EmailSender:
     backend = settings.effective_email_backend
+    sender: EmailSender
     if backend == "resend":
         if settings.resend_api_key is None:
             raise ValueError("PROJECTHUB_RESEND_API_KEY est requis avec le mode resend.")
-        return ResendEmailSender(settings.resend_api_key.get_secret_value(), settings.email_from)
-    if backend == "memory":
-        return InMemoryEmailSender()
-    return ConsoleEmailSender()
+        sender = ResendEmailSender(settings.resend_api_key.get_secret_value(), settings.email_from)
+    elif backend == "memory":
+        sender = InMemoryEmailSender()
+    else:
+        sender = ConsoleEmailSender()
+    if settings.email_redirect_to:
+        return RedirectingEmailSender(sender, settings.email_redirect_to)
+    return sender

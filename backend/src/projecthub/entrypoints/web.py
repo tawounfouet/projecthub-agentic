@@ -36,7 +36,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        engine = create_engine(settings.database_url, echo=settings.database_echo)
+        engine = create_engine(
+            settings.database_url,
+            echo=settings.database_echo,
+            null_pool=settings.database_null_pool,
+        )
         app.state.db_engine = engine
         app.state.session_factory = create_session_factory(engine)
         yield
