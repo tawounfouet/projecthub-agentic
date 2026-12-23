@@ -57,6 +57,12 @@ class SqlUserRepository:
         row = await self._session.get(UserRow, user_id)
         return _user_from_row(row) if row else None
 
+    async def get_many(self, user_ids: list[UUID]) -> list[User]:
+        if not user_ids:
+            return []
+        rows = await self._session.scalars(select(UserRow).where(UserRow.id.in_(user_ids)))
+        return [_user_from_row(row) for row in rows]
+
     async def get_by_email(self, email: EmailAddress) -> User | None:
         # La colonne est en citext : l'égalité ignore la casse.
         row = await self._session.scalar(select(UserRow).where(UserRow.email == email.value))

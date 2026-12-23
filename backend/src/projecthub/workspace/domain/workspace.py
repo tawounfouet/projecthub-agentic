@@ -53,6 +53,7 @@ class Workspace:
     created_by: UUID
     created_at: datetime
     updated_at: datetime
+    version: int = 1
 
     @classmethod
     def create(
@@ -70,8 +71,12 @@ class Workspace:
         )
 
     def rename(self, name: str, clock: Clock) -> None:
-        self.name = _clean_name(name)
+        cleaned = _clean_name(name)
+        if cleaned == self.name:
+            return
+        self.name = cleaned
         self.updated_at = clock.now()
+        self.version += 1
 
 
 @dataclass(slots=True)
@@ -81,6 +86,7 @@ class Membership:
     user_id: UUID
     role: Role
     joined_at: datetime
+    version: int = 1
 
     @classmethod
     def join(cls, *, workspace_id: UUID, user_id: UUID, role: Role, clock: Clock) -> "Membership":
@@ -91,6 +97,14 @@ class Membership:
             role=role,
             joined_at=clock.now(),
         )
+
+    def change_role(self, role: Role) -> None:
+        """Change le rôle ; la règle du dernier propriétaire se vérifie avant, avec
+        `check_owner_remains`, sur les appartenances verrouillées de l'espace."""
+        if role is self.role:
+            return
+        self.role = role
+        self.version += 1
 
 
 def check_owner_remains(

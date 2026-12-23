@@ -70,6 +70,8 @@ layers = ["interface", "infrastructure", "application", "domain"]
 name = "workspace n'importe d'identity que son api.py"
 type = "forbidden"
 source_modules = ["projecthub.workspace"]
+# Seuls les imports directs comptent : api.py importe forcément le reste de son module.
+allow_indirect_imports = true
 forbidden_modules = [
     "projecthub.identity.domain",
     "projecthub.identity.application",
