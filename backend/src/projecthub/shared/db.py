@@ -36,3 +36,7 @@ def create_engine(url: str, *, echo: bool = False) -> AsyncEngine:
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+# Enregistre les écouteurs d'isolation par espace sur toutes les sessions (ADR-002).
+import projecthub.shared.tenancy  # noqa: E402, F401
