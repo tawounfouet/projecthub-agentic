@@ -1,0 +1,93 @@
+"""Traduction des erreurs en `application/problem+json` (RFC 9457), avec un `code` stable."""
+
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from projecthub.settings import get_settings
+from projecthub.shared.errors import ProjectHubError
+from projecthub.shared.http.request_id import get_request_id
+
+MEDIA_TYPE = "application/problem+json"
+
+# Erreurs levées par le framework lui-même (route inconnue, méthode non permise...).
+_HTTP_STATUS_CODES: dict[int, tuple[str, str]] = {
+    400: ("bad_request", "Requête invalide"),
+    401: ("unauthenticated", "Authentification requise"),
+    403: ("forbidden", "Action non autorisée"),
+    404: ("not_found", "Ressource introuvable"),
+    405: ("method_not_allowed", "Méthode non autorisée"),
+    429: ("rate_limited", "Trop de requêtes"),
+}
+
+
+def problem_response(
+    request: Request,
+    *,
+    status: int,
+    code: str,
+    title: str,
+    detail: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> JSONResponse:
+    body: dict[str, Any] = {
+        "type": f"{get_settings().errors_base_url}{code}",
+        "title": title,
+        "status": status,
+        "code": code,
+    }
+    if detail:
+        body["detail"] = detail
+    body["instance"] = request.url.path
+    body["request_id"] = get_request_id(request)
+    if extra:
+        body.update(extra)
+    return JSONResponse(body, status_code=status, media_type=MEDIA_TYPE)
+
+
+async def _handle_projecthub_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, ProjectHubError)
+    return problem_response(
+        request,
+        status=exc.status,
+        code=exc.code,
+        title=exc.title,
+        detail=exc.detail,
+        extra=exc.extra,
+    )
+
+
+async def _handle_validation_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    errors = [
+        {"loc": list(err.get("loc", ())), "msg": err.get("msg", ""), "type": err.get("type", "")}
+        for err in exc.errors()
+    ]
+    return problem_response(
+        request,
+        status=422,
+        code="validation_failed",
+        title="Données invalides",
+        extra={"errors": errors},
+    )
+
+
+async def _handle_http_exception(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    code, title = _HTTP_STATUS_CODES.get(exc.status_code, ("http_error", "Erreur HTTP"))
+    detail = exc.detail if isinstance(exc.detail, str) and exc.detail != title else None
+    return problem_response(request, status=exc.status_code, code=code, title=title, detail=detail)
+
+
+async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
+    return problem_response(request, status=500, code="internal_error", title="Erreur interne")
+
+
+def install_problem_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(ProjectHubError, _handle_projecthub_error)
+    app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
+    app.add_exception_handler(Exception, _handle_unexpected)
