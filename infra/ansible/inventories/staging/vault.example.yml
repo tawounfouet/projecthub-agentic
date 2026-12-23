@@ -12,6 +12,11 @@ vault_database_url: postgresql+psycopg://projecthub:<mot de passe>@<hôte neon>/
 vault_resend_api_key: <clé API Resend>
 vault_mail_from: ProjectHub <no-reply@example.com>
 
+# Friendly Captcha, obligatoire (inscription, lien magique, mot de passe oublié) : clé API et clé
+# du site ; déclarer le domaine du site dans l'application Friendly Captcha.
+vault_captcha_api_key: <clé API>
+vault_captcha_sitekey: <clé du site>
+
 # Facultatif : si le paquet GHCR de l'image est privé (jeton read:packages).
 # vault_registry_username: <compte GitHub>
 # vault_registry_token: <jeton>

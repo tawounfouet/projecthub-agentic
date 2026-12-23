@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FormError, FormNotice } from "@/components/common/Form";
 import { applyApiError } from "@/components/common/forms";
 import { AuthLayout, TextLink } from "./AuthLayout";
+import { useCaptchaField } from "./captcha";
 import { emailField } from "./schemas";
 
 const schema = z.object({ email: emailField });
@@ -25,10 +26,11 @@ export function EmailRequest({
   title: string;
   description: ReactNode;
   submitLabel: string;
-  send: (email: string) => Promise<unknown>;
+  send: (email: string, captchaToken: string | null) => Promise<unknown>;
 }) {
   const [sent, setSent] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
+  const captcha = useCaptchaField();
   const {
     register,
     handleSubmit,
@@ -38,11 +40,13 @@ export function EmailRequest({
 
   const onSubmit = handleSubmit(async ({ email }) => {
     setFormError(null);
+    if (!captcha.ready()) return;
     try {
-      await send(email);
+      await send(email, captcha.token);
+      captcha.afterSubmit();
       setSent(true);
     } catch (error) {
-      setFormError(applyApiError(error, setError, ["email"]));
+      if (!captcha.afterSubmit(error)) setFormError(applyApiError(error, setError, ["email"]));
     }
   });
 
@@ -68,7 +72,8 @@ export function EmailRequest({
           error={errors.email?.message}
           {...register("email")}
         />
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
+        {captcha.widget}
+        <Button type="submit" className="w-full" disabled={isSubmitting || captcha.pending}>
           {isSubmitting && <Loader2 className="animate-spin" aria-hidden="true" />}
           {sent ? "Renvoyer" : submitLabel}
         </Button>

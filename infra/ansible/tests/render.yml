@@ -120,3 +120,4 @@
           - "'PROJECTHUB_APP_BASE_URL=https://projecthub.example.com' in render_env"
           - "'PROJECTHUB_SESSION_COOKIE_SECURE=true' in render_env"
           - "'PROJECTHUB_EMAIL_BACKEND=resend' in render_env"
+          - "'PROJECTHUB_CAPTCHA_VERIFY_URL=https://global.frcapi.com/api/v2/captcha/siteverify' in render_env"

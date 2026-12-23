@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
 from projecthub.identity.api import find_user_id_by_email, get_user_summaries
-from projecthub.shared.email import EmailMessage
 from projecthub.shared.errors import NotFoundError, ValidationFailedError
+from projecthub.shared.http.emails import send_after_commit
 from projecthub.shared.http.idempotent import idempotent_request
 from projecthub.shared.http.pagination import Page, PageRequest, encode_cursor, page_request
 from projecthub.shared.http.versioning import parse_if_match, set_etag
@@ -333,13 +333,6 @@ class _WorkspaceMembers:
         return await memberships.get(self._workspace_id, user_id) is not None
 
 
-async def _send_later(request: Request, message: EmailMessage) -> None:
-    try:
-        await request.app.state.email_sender.send(message)
-    except Exception:
-        logger.exception("Échec de l'envoi d'une invitation")
-
-
 def _invitation_position(cursor: dict | None) -> Position | None:
     if cursor is None:
         return None
@@ -399,9 +392,9 @@ async def post_invitation(
     await scope.uow.commit()
     state.invitation_limiter.record_failure(limiter_key)
 
-    background.add_task(
-        _send_later,
+    await send_after_commit(
         request,
+        background,
         invitation_email(
             sent.invitation,
             token=sent.token,

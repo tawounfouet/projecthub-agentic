@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { jsonResponse, problem, renderRoute } from "@/test/render";
 import Login from "./Login";
@@ -11,9 +11,36 @@ globalThis.fetch = fetchMock as unknown as typeof fetch;
 afterEach(() => fetchMock.mockReset());
 
 const lastRequest = () => fetchMock.mock.calls.at(-1)![0];
+const posts = () => fetchMock.mock.calls.map(([r]) => r).filter((r) => r.method === "POST");
+
+// SDK factice du contrôle anti-robot (le vrai charge des cadres depuis *.frcapi.com).
+const captchaListeners: Record<string, (event: { detail: { response: string } }) => void> = {};
+vi.mock("@friendlycaptcha/sdk", () => ({
+  FriendlyCaptchaSDK: class {
+    createWidget() {
+      return {
+        addEventListener: (name: string, fn: (event: { detail: { response: string } }) => void) => {
+          captchaListeners[name] = fn;
+        },
+        reset: vi.fn(),
+        destroy: vi.fn(),
+      };
+    }
+  },
+}));
+
+/** L'API : réglages du contrôle anti-robot (sans clé par défaut), puis la réponse donnée aux envois. */
+function serve(post: () => Response, sitekey: string | null = null) {
+  fetchMock.mockImplementation(async (request) =>
+    request.method === "GET" && new URL(request.url).pathname === "/v1/auth/captcha"
+      ? jsonResponse({ sitekey, endpoint: "eu" })
+      : post(),
+  );
+}
 
 describe("Inscription", () => {
   it("affiche les erreurs de saisie à côté des champs, sans appeler l'API", async () => {
+    serve(() => jsonResponse({}, 202));
     renderRoute(<Signup />);
     await userEvent.type(screen.getByLabelText("Adresse e-mail"), "pas-une-adresse");
     await userEvent.type(screen.getByLabelText("Mot de passe"), "court");
@@ -22,11 +49,11 @@ describe("Inscription", () => {
     expect(await screen.findByText("Indiquez votre nom.")).toBeInTheDocument();
     expect(screen.getByLabelText("Adresse e-mail")).toHaveAccessibleDescription("Adresse e-mail invalide.");
     expect(screen.getByLabelText("Mot de passe")).toHaveAttribute("aria-invalid", "true");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(0);
   });
 
   it("place l'erreur renvoyée par l'API à côté du champ concerné", async () => {
-    fetchMock.mockResolvedValue(
+    serve(() =>
       problem(422, "validation_failed", {
         detail: "« a@b » n'est pas une adresse e-mail valide.",
         errors: [{ field: "email", message: "« a@b » n'est pas une adresse e-mail valide." }],
@@ -47,7 +74,7 @@ describe("Inscription", () => {
   });
 
   it("annonce l'e-mail de confirmation après l'envoi", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ status: "verification_sent", detail: "..." }, 202));
+    serve(() => jsonResponse({ status: "verification_sent", detail: "..." }, 202));
     renderRoute(<Signup />);
     await userEvent.type(screen.getByLabelText("Nom"), "Thomas Awounfouet");
     await userEvent.type(screen.getByLabelText("Adresse e-mail"), "thomas@exemple.fr");
@@ -59,7 +86,26 @@ describe("Inscription", () => {
       display_name: "Thomas Awounfouet",
       email: "thomas@exemple.fr",
       password: "une phrase de passe",
+      captcha_token: null,
     });
+  });
+
+  it("en recette, exige le contrôle anti-robot puis envoie son jeton", async () => {
+    serve(() => jsonResponse({ status: "verification_sent", detail: "..." }, 202), "cle-du-site");
+    renderRoute(<Signup />);
+    await userEvent.type(screen.getByLabelText("Nom"), "Thomas");
+    await userEvent.type(screen.getByLabelText("Adresse e-mail"), "thomas@exemple.fr");
+    await userEvent.type(screen.getByLabelText("Mot de passe"), "une phrase de passe");
+    await waitFor(() => expect(captchaListeners["frc:widget.complete"]).toBeDefined());
+
+    await userEvent.click(screen.getByRole("button", { name: "Créer mon compte" }));
+    expect(await screen.findByText("Merci de valider le contrôle anti-robot.")).toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+
+    act(() => captchaListeners["frc:widget.complete"]({ detail: { response: "jeton-frc" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Créer mon compte" }));
+    expect(await screen.findByText("Vérifiez votre boîte de réception")).toBeInTheDocument();
+    expect(await posts()[0].json()).toMatchObject({ captcha_token: "jeton-frc" });
   });
 });
 

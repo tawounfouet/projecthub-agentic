@@ -40,6 +40,7 @@ infra/
 │   │   ├── inventory/                inventaire Ansible du contrat (utilisé par chaque module de calcul)
 │   │   └── edge/                     DNS Cloudflare, compartiments R2 ; tests/
 │   ├── stacks/<env>/<racine>/        racines : staging, production, rehearsal × hetzner, azure, aws, gcp, digitalocean, edge
+│   ├── stacks/preview/vercel/        projets Vercel et Neon des aperçus de pull request
 │   └── tests/check_contract.py       entrées et sorties identiques pour tous les modules de calcul
 └── ansible/
     ├── playbooks/
@@ -70,6 +71,7 @@ Chaque racine a son propre état (`<env>/<racine>/terraform.tfstate` dans R2). L
 | Cloudflare R2 | Le compartiment d'état `projecthub-tfstate`, créé à la main en juridiction UE, et un jeton R2 *Object Read & Write* limité à ce compartiment (identifiant et secret S3). |
 | Neon | Une clé API (recette uniquement). |
 | Resend | Un domaine d'envoi vérifié et une clé API (e-mails de vérification, de connexion et d'invitation). |
+| Friendly Captcha | Une application (clé du site) déclarant le domaine, et une clé API. |
 | Azure | Un abonnement, et une identité pour Terraform (voir ci-dessous). |
 | AWS (facultatif) | Un compte, et un rôle IAM assumable par GitHub (OIDC : fournisseur d'identité `token.actions.githubusercontent.com`, condition sur `repo:tawounfouet/projecthub-agentic:environment:<env>`). En local : un profil (`AWS_PROFILE`). |
 | GCP (facultatif) | Un projet par environnement, un compte de service et un fournisseur Workload Identity Federation pour GitHub (OIDC). En local : `gcloud auth application-default login`. |
@@ -122,7 +124,7 @@ cd ansible && ansible-vault create inventories/staging/group_vars/all/vault.yml 
 
 Le coffre est committé **chiffré** ; la CI refuse un coffre en clair. Pour la recette, la chaîne de connexion vient de `tofu -chdir=terraform/stacks/staging/edge output -raw database_url` (pilote `postgresql+psycopg`, `sslmode=require`).
 
-Secrets de l'API en N0 : la base (`vault_database_url` en recette ; `vault_postgres_app_password` en production et en répétition, la chaîne étant construite à partir de l'adresse privée de la VM PostgreSQL) et l'envoi des e-mails par Resend (`vault_resend_api_key`, `vault_mail_from` sur un domaine vérifié chez Resend). Les autres réglages de l'API (`templates/api.env.j2`) sont déduits de l'environnement : `PROJECTHUB_ENVIRONMENT=recette` (staging et rehearsal) ou `production`, adresse du site, cookie de session `Secure`.
+Secrets de l'API en N0 : la base (`vault_database_url` en recette ; `vault_postgres_app_password` en production et en répétition, la chaîne étant construite à partir de l'adresse privée de la VM PostgreSQL) et l'envoi des e-mails par Resend (`vault_resend_api_key`, `vault_mail_from` sur un domaine vérifié chez Resend), et le contrôle anti-robot Friendly Captcha (`vault_captcha_api_key`, `vault_captcha_sitekey` ; déclarer le domaine du site dans l'application Friendly Captcha ; `app_captcha_endpoint: eu` choisit le point d'accès européen). Sans clés Friendly Captcha, l'API refuse de démarrer en recette et en production. Les autres réglages de l'API (`templates/api.env.j2`) sont déduits de l'environnement : `PROJECTHUB_ENVIRONMENT=recette` (staging et rehearsal) ou `production`, adresse du site, cookie de session `Secure`.
 
 En production et en répétition, il faut aussi un jeton R2 *Object Read & Write* limité au compartiment `projecthub-<env>-backups` (pour pgBackRest) et une phrase de chiffrement des sauvegardes, **à conserver hors des serveurs** : sans elle, aucune restauration n'est possible.
 
@@ -198,6 +200,22 @@ Par défaut, l'API tourne dans Docker Compose derrière Caddy. Deux réglages, d
 - **Fichier `VERSION`** : `/srv/projecthub/VERSION` contient la version en service, quelle que soit la variante (lu par `deploy.yml` pour le retour arrière et par `migrate.yml`).
 
 Contrôles : la CI (workflow *Infra*) rend les gabarits de chaque variante (`tests/render.yml`) et valide les Caddyfile et fichiers Compose obtenus. Le workflow *Variantes* de LearnHub (VM de test créées chaque semaine pour chaque variante) n'est pas encore repris.
+
+## Aperçus de pull request (Vercel)
+
+Repris de LearnHub. Chaque PR du dépôt (hors forks) reçoit un aperçu : front et API dans un même déploiement Vercel (`vercel.json`, fonction Python `api/index.py`), base sur une branche Neon `preview/pr-<n>`. Le workflow *Aperçu* applique les migrations, déploie, commente la PR avec l'adresse, puis supprime branche et déploiements à la fermeture. Interrupteur : variable de dépôt `PREVIEW_ENABLED=true` ; sans elle, le workflow ne fait rien.
+
+Mise en place, une fois : racine `preview/vercel` (workflow *Infra*, environnement `preview`, racine `vercel`, ou `make init ENV=preview ROOT=vercel` puis `plan` et `apply`). Elle crée le projet Vercel (accès réservé à l'équipe) et le projet Neon des aperçus. Puis, dans l'environnement GitHub `preview` :
+
+| Type | Nom | Valeur |
+| --- | --- | --- |
+| Secret | `VERCEL_TOKEN`, `NEON_API_KEY` | Jetons Vercel et Neon |
+| Secret | `VERCEL_AUTOMATION_BYPASS_SECRET` | `tofu output -raw automation_bypass_secret` (contrôle de l'aperçu par le workflow) |
+| Secret | `PREVIEW_RESEND_API_KEY` | Clé Resend des aperçus (workflow *Infra*) |
+| Variable | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `NEON_PREVIEW_PROJECT_ID` | Équipe Vercel, sorties de la racine |
+| Variable | `PREVIEW_MAIL_FROM`, `PREVIEW_MAIL_REDIRECT_TO` | Expéditeur, et boîte de test qui reçoit tous les e-mails |
+
+Dans un aperçu : `PROJECTHUB_ENVIRONMENT=preview` (pas de CAPTCHA : les aperçus sont réservés à l'équipe Vercel), aucune connexion gardée entre deux requêtes (`PROJECTHUB_DATABASE_NULL_POOL`, pooler de Neon), e-mails redirigés vers la boîte de test (`PROJECTHUB_EMAIL_REDIRECT_TO`, le destinataire prévu dans l'objet) et envoyés avant la réponse faute de travail possible après (`PROJECTHUB_EMAIL_INLINE`), liens des e-mails déduits de l'adresse Vercel.
 
 ## Sauvegardes (production, répétition)
 

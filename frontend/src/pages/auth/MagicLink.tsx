@@ -31,7 +31,9 @@ export default function MagicLink() {
       title="Recevoir un lien de connexion"
       description="Sans mot de passe : un lien valable 15 minutes, utilisable une seule fois, pour un compte dont l'adresse est confirmée."
       submitLabel="Envoyer le lien"
-      send={(email) => unwrap(api.POST("/v1/auth/magic-link", { body: { email } }))}
+      send={(email, captcha_token) =>
+        unwrap(api.POST("/v1/auth/magic-link", { body: { email, captcha_token } }))
+      }
     />
   );
 }

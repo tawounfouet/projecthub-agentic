@@ -9,6 +9,11 @@ vault_acme_email: ops@example.com
 vault_resend_api_key: <clé API Resend>
 vault_mail_from: ProjectHub <no-reply@example.com>
 
+# Friendly Captcha, obligatoire (inscription, lien magique, mot de passe oublié) : clé API et clé
+# du site ; déclarer le domaine du site dans l'application Friendly Captcha.
+vault_captcha_api_key: <clé API>
+vault_captcha_sitekey: <clé du site>
+
 vault_postgres_app_password: <mot de passe du rôle projecthub>
 
 # pgBackRest vers R2 : jeton R2 « Object Read & Write » limité au

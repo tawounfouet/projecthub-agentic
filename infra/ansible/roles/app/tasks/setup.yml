@@ -4,9 +4,12 @@
     that:
       - app_database_url is match('^postgresql\\+psycopg://')
       - app_resend_api_key | length > 0
+      - app_captcha_api_key | length > 0 and app_captcha_sitekey | length > 0
+      - app_captcha_endpoint in ['global', 'eu']
     fail_msg: >-
-      Variables manquantes : app_database_url (pilote postgresql+psycopg://) et
-      app_resend_api_key. Voir inventories/<env>/vault.example.yml.
+      Variables manquantes : app_database_url (pilote postgresql+psycopg://),
+      app_resend_api_key, app_captcha_api_key et app_captcha_sitekey.
+      Voir inventories/<env>/vault.example.yml.
     quiet: true
 
 # Dossiers lisibles par le proxy installé sur la VM (Caddy, Nginx) et par l'utilisateur des

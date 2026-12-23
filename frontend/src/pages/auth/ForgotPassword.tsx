@@ -8,7 +8,9 @@ export default function ForgotPassword() {
       title="Mot de passe oublié"
       description="Indiquez votre adresse : vous recevrez un lien pour choisir un nouveau mot de passe, valable 1 heure."
       submitLabel="Envoyer le lien"
-      send={(email) => unwrap(api.POST("/v1/auth/password-reset", { body: { email } }))}
+      send={(email, captcha_token) =>
+        unwrap(api.POST("/v1/auth/password-reset", { body: { email, captcha_token } }))
+      }
     />
   );
 }

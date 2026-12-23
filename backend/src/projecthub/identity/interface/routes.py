@@ -2,7 +2,7 @@
 
 import logging
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -39,6 +39,7 @@ from projecthub.identity.interface.auth import (
     set_auth_cookies,
 )
 from projecthub.shared.http.dependencies import get_uow
+from projecthub.shared.http.emails import send_after_commit
 from projecthub.shared.uow import UnitOfWork
 
 logger = logging.getLogger("projecthub.identity")
@@ -58,6 +59,11 @@ class SignUpBody(BaseModel):
     email: str = Field(max_length=320, examples=["thomas@exemple.fr"])
     display_name: str = Field(max_length=120, examples=["Thomas Awounfouet"])
     password: str = Field(max_length=256)
+    captcha_token: str | None = Field(
+        default=None,
+        max_length=4096,
+        description="Jeton anti-robot (recette et production, voir GET /v1/auth/captcha)",
+    )
 
 
 class VerifyEmailBody(BaseModel):
@@ -69,10 +75,29 @@ class StatusResponse(BaseModel):
     detail: str
 
 
+class CaptchaConfig(BaseModel):
+    """Réglages publics du widget anti-robot ; `sitekey` nul : pas de contrôle."""
+
+    sitekey: str | None
+    endpoint: Literal["eu", "global"]
+
+
+@router.get("/captcha", response_model=CaptchaConfig)
+async def captcha_config(request: Request) -> CaptchaConfig:
+    """Clé de site (publique) du widget : un même build du front sert la recette et la production,
+    la clé vient donc de l'API plutôt que du build."""
+    settings = request.app.state.settings
+    return CaptchaConfig(
+        sitekey=settings.captcha_sitekey if settings.captcha_enabled else None,
+        endpoint=settings.captcha_endpoint,
+    )
+
+
 @router.post("/signup", status_code=202, response_model=StatusResponse)
 async def signup(body: SignUpBody, request: Request, uow: Uow) -> StatusResponse:
     """Inscription. Réponse identique que l'adresse soit libre ou non (pas d'énumération)."""
     state = request.app.state
+    await state.captcha_verifier.verify(body.captcha_token)
     outcome = await sign_up(
         SignUpCommand(email=body.email, display_name=body.display_name, password=body.password),
         users=SqlUserRepository(uow.session),
@@ -258,6 +283,11 @@ async def patch_me(
 
 class EmailBody(BaseModel):
     email: str = Field(max_length=320)
+    captcha_token: str | None = Field(
+        default=None,
+        max_length=4096,
+        description="Jeton anti-robot (recette et production, voir GET /v1/auth/captcha)",
+    )
 
 
 class TokenBody(BaseModel):
@@ -281,18 +311,12 @@ def _limit_email_requests(request: Request, purpose: str, email: str) -> None:
     limiter.record_failure(key)
 
 
-async def _send_later(request: Request, message) -> None:
-    try:
-        await request.app.state.email_sender.send(message)
-    except Exception:
-        logger.exception("Échec de l'envoi d'un e-mail")
-
-
 @router.post("/magic-link", status_code=202, response_model=StatusResponse)
 async def magic_link(
     body: EmailBody, request: Request, uow: Uow, background: BackgroundTasks
 ) -> StatusResponse:
     _limit_email_requests(request, "magic_link", body.email)
+    await request.app.state.captcha_verifier.verify(body.captcha_token)
     message = await request_magic_link(
         body.email,
         users=SqlUserRepository(uow.session),
@@ -303,7 +327,7 @@ async def magic_link(
     await uow.commit()
     if message is not None:
         # Envoi après la réponse : le temps de réponse ne dit pas si le compte existe.
-        background.add_task(_send_later, request, message)
+        await send_after_commit(request, background, message)
     return StatusResponse(status="email_sent_if_account", detail=SENT_IF_ACCOUNT)
 
 
@@ -329,6 +353,7 @@ async def password_reset(
     body: EmailBody, request: Request, uow: Uow, background: BackgroundTasks
 ) -> StatusResponse:
     _limit_email_requests(request, "reset_password", body.email)
+    await request.app.state.captcha_verifier.verify(body.captcha_token)
     message = await request_password_reset(
         body.email,
         users=SqlUserRepository(uow.session),
@@ -338,7 +363,7 @@ async def password_reset(
     )
     await uow.commit()
     if message is not None:
-        background.add_task(_send_later, request, message)
+        await send_after_commit(request, background, message)
     return StatusResponse(status="email_sent_if_account", detail=SENT_IF_ACCOUNT)
 
 

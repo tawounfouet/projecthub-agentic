@@ -48,6 +48,11 @@ app_noindex: false
 app_database_url: ""
 app_mail_from: "ProjectHub <no-reply@{{ app_domain }}>"
 app_resend_api_key: ""
+# Friendly Captcha, obligatoire en recette et en production (l'API refuse de démarrer sans).
+# Point d'accès : global, ou eu (traitement en Allemagne, selon l'offre souscrite).
+app_captcha_api_key: ""
+app_captcha_sitekey: ""
+app_captcha_endpoint: global
 app_log_level: INFO
 
 # Politique de sécurité du contenu (CSP) du front, source unique security/csp.json (aussi appliquée
