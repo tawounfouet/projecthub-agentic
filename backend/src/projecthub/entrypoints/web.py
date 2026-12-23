@@ -16,6 +16,7 @@ from projecthub.shared.http import health
 from projecthub.shared.http.problem import install_problem_handlers
 from projecthub.shared.http.request_id import request_id_middleware
 from projecthub.shared.ratelimit import FailureLimiter
+from projecthub.workspace import api as workspace_api
 from projecthub.workspace.interface import routes as workspace_routes
 
 
@@ -50,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.clock = SystemClock()
     app.state.email_sender = build_email_sender(settings)
+    # GET /v1/me liste les espaces de l'utilisateur sans qu'identity importe workspace.
+    app.state.workspace_directory = workspace_api.list_user_workspaces
     app.state.login_limiter = FailureLimiter(
         max_failures=5, window=timedelta(minutes=15), clock=_StateClock(app)
     )

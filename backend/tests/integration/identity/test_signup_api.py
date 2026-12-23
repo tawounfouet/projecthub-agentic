@@ -46,6 +46,7 @@ def assert_problem(response, status, code):
     assert response.status_code == status, response.text
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["code"] == code
+    return response.json()
 
 
 def test_signup_creates_an_unverified_account_and_sends_a_link(api, database_url):
@@ -93,9 +94,11 @@ def test_an_unknown_link_is_refused(api):
     )
 
 
-def test_invalid_input_is_a_validation_error(api):
-    assert_problem(signup(api, password="court"), 422, "validation_failed")
-    assert_problem(signup(api, email="pas-une-adresse"), 422, "validation_failed")
+def test_invalid_input_is_a_validation_error_on_its_field(api):
+    weak = assert_problem(signup(api, password="court"), 422, "validation_failed")
+    assert weak["errors"][0]["field"] == "password"
+    bad_email = assert_problem(signup(api, email="pas-une-adresse"), 422, "validation_failed")
+    assert bad_email["errors"][0]["field"] == "email"
     assert outbox(api) == []
 
 

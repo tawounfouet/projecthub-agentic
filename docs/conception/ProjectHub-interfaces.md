@@ -460,6 +460,8 @@ Les outils appellent les mêmes interfaces publiques que l'API REST : aucune rè
 
 Toutes les erreurs suivent le format `application/problem+json` (RFC 9457), avec en plus un `code` stable, le `request_id` et, selon le cas, des champs de détail (`errors` pour la validation, `allowed_to` pour une transition, `current_version` pour un conflit).
 
+Pour la validation, `errors` est une liste `{ field, message }` : `field` est le nom du champ du corps de la requête (`email`, `password`, `name`...), pour que l'interface affiche le message à côté du bon champ ; `message` est en français. Les erreurs de forme détectées par le framework gardent aussi `loc`, `msg` et `type` d'origine, utiles au débogage.
+
 | Code | HTTP | Quand | Niveau |
 |---|---|---|---|
 | `validation_failed` | 422 | Corps ou paramètres invalides ; détail par champ dans `errors` | N0 |

@@ -20,9 +20,19 @@ class ProjectHubError(Exception):
 
 
 class ValidationFailedError(ProjectHubError):
+    """Donnée refusée. `field` nomme le champ du corps de la requête concerné : l'interface
+    affiche alors le message à côté de ce champ (`errors: [{field, message}]`)."""
+
     code = "validation_failed"
     status = 422
     title = "Données invalides"
+    field: ClassVar[str | None] = None
+
+    def __init__(
+        self, detail: str | None = None, *, field: str | None = None, **extra: Any
+    ) -> None:
+        super().__init__(detail, **extra)
+        self.field_name = field or self.field
 
 
 class UnauthenticatedError(ProjectHubError):

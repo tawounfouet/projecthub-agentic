@@ -10,14 +10,17 @@ from projecthub.shared.errors import (
 
 class InvalidEmailError(ValidationFailedError):
     title = "Adresse e-mail invalide"
+    field = "email"
 
 
 class InvalidDisplayNameError(ValidationFailedError):
     title = "Nom invalide"
+    field = "display_name"
 
 
 class WeakPasswordError(ValidationFailedError):
     title = "Mot de passe trop faible"
+    field = "password"
 
 
 class InvalidTokenError(ProjectHubError):

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
+from projecthub.identity.application.ports import WorkspaceDirectory
 from projecthub.identity.application.recovery import (
     confirm_magic_link,
     confirm_password_reset,
@@ -109,7 +110,7 @@ class LoginBody(BaseModel):
     password: str = Field(max_length=256)
 
 
-class MeResponse(BaseModel):
+class UserOut(BaseModel):
     id: UUID
     email: str
     display_name: str
@@ -118,7 +119,7 @@ class MeResponse(BaseModel):
     email_verified: bool
 
     @classmethod
-    def of(cls, user: User) -> "MeResponse":
+    def of(cls, user: User) -> "UserOut":
         return cls(
             id=user.id,
             email=user.email.value,
@@ -129,8 +130,34 @@ class MeResponse(BaseModel):
         )
 
 
+class MeWorkspace(BaseModel):
+    id: UUID
+    name: str
+    slug: str
+    role: str
+
+
+class MeResponse(UserOut):
+    """L'utilisateur courant et ses espaces (interfaces, section 3.1)."""
+
+    workspaces: list[MeWorkspace]
+
+
+async def _me(user: User, request: Request, uow: UnitOfWork) -> MeResponse:
+    """Les espaces viennent du module workspace, branché par le point d'entrée
+    (`app.state.workspace_directory`) : identity n'importe pas workspace (ADR-001)."""
+    directory: WorkspaceDirectory | None = getattr(request.app.state, "workspace_directory", None)
+    workspaces = await directory(uow.session, user.id) if directory else []
+    return MeResponse(
+        **UserOut.of(user).model_dump(),
+        workspaces=[
+            MeWorkspace(id=w.id, name=w.name, slug=w.slug, role=w.role) for w in workspaces
+        ],
+    )
+
+
 class LoginResponse(BaseModel):
-    user: MeResponse
+    user: UserOut
     csrf_token: str
 
 
@@ -173,7 +200,7 @@ def _start_session(response: Response, result: LoginResult, request: Request) ->
         max_age=int(DEFAULT_SESSION_TTL.total_seconds()),
         secure=request.app.state.settings.effective_session_cookie_secure,
     )
-    return LoginResponse(user=MeResponse.of(result.user), csrf_token=result.csrf_token)
+    return LoginResponse(user=UserOut.of(result.user), csrf_token=result.csrf_token)
 
 
 @router.post("/logout", status_code=204)
@@ -206,9 +233,9 @@ class ProfileBody(BaseModel):
 
 
 @me_router.get("", response_model=MeResponse)
-async def get_me(current: CurrentSession) -> MeResponse:
+async def get_me(current: CurrentSession, request: Request, uow: Uow) -> MeResponse:
     user, _ = current
-    return MeResponse.of(user)
+    return await _me(user, request, uow)
 
 
 @me_router.patch("", response_model=MeResponse)
@@ -223,7 +250,7 @@ async def patch_me(
         clock=request.app.state.clock,
     )
     await uow.commit()
-    return MeResponse.of(updated)
+    return await _me(updated, request, uow)
 
 
 # Lien magique et réinitialisation du mot de passe (issue #6)
