@@ -32,4 +32,7 @@ Toutes les erreurs de l'API sont en `application/problem+json`. Le client les tr
 | Écran | Routes | Issue |
 |---|---|---|
 | E01 Connexion et inscription | `/login`, `/signup`, `/forgot-password`, `/magic-link`, `/verify-email`, `/reset-password` | #10 |
-| E02 Choix de l'espace, E03 Paramètres de l'espace | à venir | #11 |
+| E02 Choix ou création de l'espace, invitations reçues | `/` | #11 |
+| Accueil d'un espace | `/w/:ws` | #11 |
+| E03 Paramètres de l'espace : général, membres, invitations | `/w/:ws/settings?tab=...` | #11 |
+| Lien d'invitation reçu par e-mail | `/invitations/accept?token=...` | #11 |

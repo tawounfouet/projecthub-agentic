@@ -468,6 +468,52 @@
         "title": "Readiness",
         "type": "object"
       },
+      "ReceivedInvitationOut": {
+        "description": "Invitation reçue : l'espace, le rôle proposé et qui invite.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by_name": {
+            "title": "Invited By Name",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
+            "type": "string"
+          },
+          "workspace_slug": {
+            "title": "Workspace Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_name",
+          "workspace_slug",
+          "role",
+          "invited_by_name",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "ReceivedInvitationOut",
+        "type": "object"
+      },
       "RenameWorkspaceBody": {
         "properties": {
           "name": {
@@ -1149,6 +1195,76 @@
         "summary": "Patch Me",
         "tags": [
           "comptes"
+        ]
+      }
+    },
+    "/v1/me/invitations": {
+      "get": {
+        "description": "Invitations en attente adressées à l'adresse de l'utilisateur connecté (au plus 50).",
+        "operationId": "list_my_invitations_v1_me_invitations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReceivedInvitationOut"
+                  },
+                  "title": "Response List My Invitations V1 Me Invitations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List My Invitations",
+        "tags": [
+          "espaces"
+        ]
+      }
+    },
+    "/v1/me/invitations/{invitation_id}/accept": {
+      "post": {
+        "description": "Accepte une invitation reçue, sans le lien de l'e-mail : le compte connecté a une adresse\nconfirmée. Une invitation adressée à quelqu'un d'autre est introuvable (404).",
+        "operationId": "post_accept_my_invitation_v1_me_invitations__invitation_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Accept My Invitation",
+        "tags": [
+          "espaces"
         ]
       }
     },

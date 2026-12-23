@@ -48,7 +48,12 @@ export default function Login() {
     }
   });
 
-  const notice = NOTICES[params.get("notice") ?? ""];
+  const fromInvitation = safeNext(params.get("next")).startsWith("/invitations/");
+  const notice =
+    NOTICES[params.get("notice") ?? ""] ??
+    (fromInvitation
+      ? "Connectez-vous avec l'adresse invitée pour rejoindre l'espace. Pas encore de compte ? Créez-le et confirmez votre adresse : l'invitation vous attendra dans vos espaces."
+      : undefined);
   return (
     <AuthLayout
       title="Connexion"

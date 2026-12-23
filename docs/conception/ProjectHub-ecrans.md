@@ -115,7 +115,7 @@ La barre latérale donne accès partout à : Accueil, Mes tâches, Besoins, Exé
 |---|---|
 | Objectif | Choisir l'espace de travail, ou créer le premier |
 | Contenu | Liste des espaces avec le rôle de l'utilisateur ; invitations en attente ; formulaire de création (nom, slug proposé) |
-| API | `GET /v1/me`, `POST /v1/workspaces`, `POST /v1/invitations/{token}/accept` |
+| API | `GET /v1/me`, `POST /v1/workspaces`, `GET /v1/me/invitations`, `POST /v1/me/invitations/{id}/accept` ; lien de l'e-mail : `POST /v1/invitations/{token}/accept` (page `/invitations/accept`) |
 | États | Aucun espace : la création est proposée d'office |
 
 ### E03 - Paramètres de l'espace : membres et invitations
@@ -136,7 +136,7 @@ Membres (3)                                                         [ + Inviter 
 | Rubrique | Contenu |
 |---|---|
 | Objectif | Gérer qui a accès à l'espace et avec quel rôle |
-| Actions | Inviter, changer un rôle, retirer, révoquer une invitation |
+| Actions | Inviter, changer un rôle, retirer, révoquer une invitation, quitter l'espace (onglet Général, ouvert à tous les rôles) |
 | API | `GET/PATCH/DELETE /members`, `GET/POST/DELETE /invitations` |
 | Règles visibles | Le dernier propriétaire ne peut pas être retiré ni rétrogradé : l'action est désactivée avec une explication (erreur `last_owner`) |
 

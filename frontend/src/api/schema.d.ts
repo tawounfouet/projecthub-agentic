@@ -216,6 +216,47 @@ export interface paths {
     patch: operations["patch_me_v1_me_patch"];
     trace?: never;
   };
+  "/v1/me/invitations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List My Invitations
+     * @description Invitations en attente adressées à l'adresse de l'utilisateur connecté (au plus 50).
+     */
+    get: operations["list_my_invitations_v1_me_invitations_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/me/invitations/{invitation_id}/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Accept My Invitation
+     * @description Accepte une invitation reçue, sans le lien de l'e-mail : le compte connecté a une adresse
+     *     confirmée. Une invitation adressée à quelqu'un d'autre est introuvable (404).
+     */
+    post: operations["post_accept_my_invitation_v1_me_invitations__invitation_id__accept_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/workspaces": {
     parameters: {
       query?: never;
@@ -536,6 +577,34 @@ export interface components {
     Readiness: {
       /** Status */
       status: string;
+    };
+    /**
+     * ReceivedInvitationOut
+     * @description Invitation reçue : l'espace, le rôle proposé et qui invite.
+     */
+    ReceivedInvitationOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Invited By Name */
+      invited_by_name: string;
+      role: components["schemas"]["Role"];
+      /** Workspace Name */
+      workspace_name: string;
+      /** Workspace Slug */
+      workspace_slug: string;
     };
     /** RenameWorkspaceBody */
     RenameWorkspaceBody: {
@@ -1005,6 +1074,57 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MeResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_my_invitations_v1_me_invitations_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceivedInvitationOut"][];
+        };
+      };
+    };
+  };
+  post_accept_my_invitation_v1_me_invitations__invitation_id__accept_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        invitation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkspaceOut"];
         };
       };
       /** @description Validation Error */

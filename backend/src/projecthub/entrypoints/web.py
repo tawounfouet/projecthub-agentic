@@ -72,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(identity_routes.me_router)
     app.include_router(workspace_routes.router)
     app.include_router(workspace_routes.invitations_router)
+    app.include_router(workspace_routes.my_invitations_router)
 
     return app
 

@@ -113,8 +113,8 @@ async def accept_invitation(
     enter_workspace: Callable[[UUID], None],
     clock: Clock,
 ) -> Acceptance:
-    """`enter_workspace` lie la transaction à l'espace de l'invitation, qui n'est connu
-    qu'une fois le jeton résolu."""
+    """Acceptation par le lien reçu par e-mail. `enter_workspace` lie la transaction à l'espace
+    de l'invitation, qui n'est connu qu'une fois le jeton résolu."""
     invitation = await invitations.get_by_token_hash(hash_token(token), lock=True)
     if invitation is None:
         raise NotFoundError("Invitation introuvable.")
@@ -123,6 +123,51 @@ async def accept_invitation(
             "Cette invitation est adressée à une autre adresse e-mail : connectez-vous avec "
             "le compte de l'adresse invitée."
         )
+    return await _accept(
+        invitation,
+        user_id=user_id,
+        invitations=invitations,
+        memberships=memberships,
+        enter_workspace=enter_workspace,
+        clock=clock,
+    )
+
+
+async def accept_invitation_by_id(
+    invitation_id: UUID,
+    *,
+    user_id: UUID,
+    user_email: str,
+    invitations: InvitationRepository,
+    memberships: MembershipRepository,
+    enter_workspace: Callable[[UUID], None],
+    clock: Clock,
+) -> Acceptance:
+    """Acceptation depuis la liste des invitations reçues (E02), sans le lien : le compte connecté
+    a une adresse confirmée, c'est la même preuve que le lien. Une invitation adressée à
+    quelqu'un d'autre est introuvable, sans dire qu'elle existe."""
+    invitation = await invitations.get_any(invitation_id, lock=True)
+    if invitation is None or not invitation.addressed_to(user_email):
+        raise NotFoundError("Invitation introuvable.")
+    return await _accept(
+        invitation,
+        user_id=user_id,
+        invitations=invitations,
+        memberships=memberships,
+        enter_workspace=enter_workspace,
+        clock=clock,
+    )
+
+
+async def _accept(
+    invitation: Invitation,
+    *,
+    user_id: UUID,
+    invitations: InvitationRepository,
+    memberships: MembershipRepository,
+    enter_workspace: Callable[[UUID], None],
+    clock: Clock,
+) -> Acceptance:
     invitation.accept(clock)
     enter_workspace(invitation.workspace_id)
 

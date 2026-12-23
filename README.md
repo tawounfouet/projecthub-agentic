@@ -11,7 +11,7 @@ C'est aussi un projet d'apprentissage, construit niveau par niveau avec la méth
 | Étape | État |
 |---|---|
 | Conception (vision, traçabilité, feuille de route, architecture, modélisation, interfaces, écrans) | Terminée |
-| **N0 - Socle** | **En cours** : backend des comptes, espaces et invitations terminé ; frontend commencé (connexion et inscription) |
+| **N0 - Socle** | **En cours** : comptes, espaces, membres et invitations, de l'API à l'interface ; reste l'infrastructure, la recette et la démo |
 | N1 à N9 | À venir (voir la feuille de route) |
 
 ## Documentation

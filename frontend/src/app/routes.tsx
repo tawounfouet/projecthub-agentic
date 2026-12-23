@@ -13,9 +13,13 @@ const ForgotPassword = lazy(() => import("@/pages/auth/ForgotPassword"));
 const MagicLink = lazy(() => import("@/pages/auth/MagicLink"));
 const VerifyEmail = lazy(() => import("@/pages/auth/VerifyEmail"));
 const ResetPassword = lazy(() => import("@/pages/auth/ResetPassword"));
-const Home = lazy(() => import("@/pages/Home"));
+const Workspaces = lazy(() => import("@/pages/Workspaces"));
+const AcceptInvitation = lazy(() => import("@/pages/AcceptInvitation"));
+const WorkspaceLayout = lazy(() => import("@/pages/workspace/WorkspaceLayout"));
+const WorkspaceHome = lazy(() => import("@/pages/workspace/WorkspaceHome"));
+const WorkspaceSettings = lazy(() => import("@/pages/workspace/WorkspaceSettings"));
 
-const crumb = (label: string, to?: string): RouteHandle => ({ crumb: { label, to } });
+const handle = (crumb: RouteHandle["crumb"]): RouteHandle => ({ crumb });
 
 export const routes: RouteObject[] = [
   {
@@ -39,8 +43,32 @@ export const routes: RouteObject[] = [
         children: [
           {
             element: <AppShell />,
+            handle: handle({ label: "Espaces", to: "/" }),
             children: [
-              { index: true, element: <Home />, handle: crumb("Accueil", "/") },
+              // E02 - Choix ou création de l'espace
+              { index: true, element: <Workspaces /> },
+              {
+                path: "invitations/accept",
+                element: <AcceptInvitation />,
+                handle: handle({ label: "Invitation" }),
+              },
+              {
+                path: "w/:ws",
+                element: <WorkspaceLayout />,
+                handle: handle((params, ctx) => ({
+                  label: ctx.workspaceName(params.ws ?? ""),
+                  to: `/w/${params.ws}`,
+                })),
+                children: [
+                  { index: true, element: <WorkspaceHome /> },
+                  // E03 - Paramètres de l'espace
+                  {
+                    path: "settings",
+                    element: <WorkspaceSettings />,
+                    handle: handle({ label: "Paramètres" }),
+                  },
+                ],
+              },
               { path: "*", element: <NotFound /> },
             ],
           },

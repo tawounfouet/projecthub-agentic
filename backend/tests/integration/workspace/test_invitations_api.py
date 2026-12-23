@@ -185,3 +185,62 @@ def test_invitations_are_rate_limited_per_workspace(api, people):
     assert invite(alice, "a@exemple.fr").status_code == 201
     assert invite(alice, "b@exemple.fr").status_code == 201
     assert_problem(invite(alice, "c@exemple.fr"), 429, "rate_limited")
+
+
+# Invitations reçues (écran E02) : sans le lien de l'e-mail
+
+
+def test_received_invitations_are_listed_and_accepted_without_the_link(api, people):
+    alice, grace = people("alice"), people("grace")
+    alice.create("Atelier", slug="atelier")
+    invite(alice, "Grace@Exemple.fr", role="guest")
+
+    received = grace.client.get("/v1/me/invitations")
+    assert received.status_code == 200, received.text
+    [item] = received.json()
+    assert (item["workspace_name"], item["workspace_slug"], item["role"]) == (
+        "Atelier",
+        "atelier",
+        "guest",
+    )
+    assert item["invited_by_name"] == "alice"
+    assert "token" not in item and "email" not in item
+
+    accepted = grace.client.post(f"/v1/me/invitations/{item['id']}/accept")
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["role"] == "guest"
+    assert grace.client.get("/v1/me/invitations").json() == []
+    assert_problem(
+        grace.client.post(f"/v1/me/invitations/{item['id']}/accept"), 409, "invitation_unavailable"
+    )
+
+
+def test_someone_elses_invitation_is_neither_listed_nor_accepted(api, people):
+    alice, grace, mallory = people("alice"), people("grace"), people("mallory")
+    alice.create("Atelier", slug="atelier")
+    invitation_id = invite(alice, "grace@exemple.fr").json()["id"]
+
+    assert mallory.client.get("/v1/me/invitations").json() == []
+    assert_problem(
+        mallory.client.post(f"/v1/me/invitations/{invitation_id}/accept"), 404, "not_found"
+    )
+    assert_problem(mallory.client.get(BASE), 404, "not_found")
+    assert len(grace.client.get("/v1/me/invitations").json()) == 1
+
+
+def test_expired_and_revoked_invitations_are_not_listed(api, people):
+    alice, grace = people("alice"), people("grace")
+    alice.create("Atelier", slug="atelier")
+    alice.create("Labo", slug="labo")
+    invite(alice, "grace@exemple.fr")
+    revoked = alice.client.post(
+        "/v1/workspaces/labo/invitations", json={"email": "grace@exemple.fr", "role": "member"}
+    ).json()["id"]
+    alice.client.delete(f"/v1/workspaces/labo/invitations/{revoked}")
+    assert [i["workspace_slug"] for i in grace.client.get("/v1/me/invitations").json()] == [
+        "atelier"
+    ]
+
+    start = api.app.state.clock.now()
+    api.app.state.clock = FixedClock(start + timedelta(days=8))
+    assert grace.client.get("/v1/me/invitations").json() == []

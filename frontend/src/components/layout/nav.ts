@@ -1,22 +1,40 @@
+import { useMatches } from "react-router";
 import { Bot, Home, ListChecks, Settings, Target, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   label: string;
   to: string;
   icon: LucideIcon;
-  /** Pas encore disponible : l'entrée reste visible, désactivée, avec la raison en info-bulle
-   * (écrans, principe 8 : une action indisponible est désactivée, pas masquée). */
-  comingWith?: string;
+  /** Indisponible : l'entrée reste visible, désactivée, avec la raison en info-bulle (écrans,
+   * principe 8 : une action indisponible est désactivée, pas masquée). */
+  disabledReason?: string;
+}
+
+/** Identifiant de l'espace courant, lu dans l'adresse (`/w/:ws/...`). */
+export function useCurrentWorkspaceSlug(): string | undefined {
+  return useMatches().find((match) => match.params.ws)?.params.ws;
 }
 
 // Barre latérale (écrans, section 2) : Accueil, Mes tâches, Besoins, Exécutants, Paramètres.
-export const MAIN_NAV: NavItem[] = [
-  { label: "Accueil", to: "/", icon: Home },
-  { label: "Mes tâches", to: "/my-tasks", icon: ListChecks, comingWith: "Arrive au niveau N3" },
-  { label: "Besoins", to: "/needs", icon: Target, comingWith: "Arrive au niveau N2" },
-  { label: "Exécutants", to: "/executors", icon: Bot, comingWith: "Arrive au niveau N3" },
-];
+export function mainNav(ws?: string): NavItem[] {
+  const base = ws ? `/w/${ws}` : "";
+  return [
+    { label: "Accueil", to: base || "/", icon: Home },
+    { label: "Mes tâches", to: `${base}/my-tasks`, icon: ListChecks, disabledReason: "Arrive au niveau N3" },
+    { label: "Besoins", to: `${base}/needs`, icon: Target, disabledReason: "Arrive au niveau N2" },
+    { label: "Exécutants", to: `${base}/executors`, icon: Bot, disabledReason: "Arrive au niveau N3" },
+  ];
+}
 
-export const SECONDARY_NAV: NavItem[] = [
-  { label: "Paramètres de l'espace", to: "/settings", icon: Settings, comingWith: "Arrive avec l'écran E03" },
-];
+export function secondaryNav(ws?: string): NavItem[] {
+  return [
+    ws
+      ? { label: "Paramètres de l'espace", to: `/w/${ws}/settings`, icon: Settings }
+      : {
+          label: "Paramètres de l'espace",
+          to: "/settings",
+          icon: Settings,
+          disabledReason: "Choisissez d'abord un espace",
+        },
+  ];
+}
