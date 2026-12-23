@@ -33,16 +33,40 @@ C'est aussi un projet d'apprentissage, construit niveau par niveau avec la méth
 
 Prérequis : [uv](https://docs.astral.sh/uv/) (il installe Python 3.13 si besoin).
 
+### 1. PostgreSQL
+
+Avec Docker :
+
+```bash
+docker compose up -d postgres
+```
+
+Sans Docker, avec un PostgreSQL installé localement (16 ou plus) :
+
+```bash
+psql -U postgres -c "CREATE ROLE projecthub LOGIN CREATEDB PASSWORD 'projecthub';"
+psql -U postgres -c "CREATE DATABASE projecthub OWNER projecthub;"
+```
+
+Dans les deux cas, l'URL par défaut convient : `postgresql+psycopg://projecthub:projecthub@localhost:5432/projecthub`. Pour en changer, copier `backend/.env.example` en `backend/.env`.
+
+Le rôle a besoin du droit `CREATEDB` : les tests d'intégration créent et recréent leur propre base, `projecthub_test`.
+
+### 2. Backend
+
 ```bash
 cd backend
 uv sync                                   # dépendances et environnement virtuel
-uv run pytest                             # tests
+uv run alembic upgrade head               # migrations
+uv run pytest                             # tests (ceux qui exigent PostgreSQL sont ignorés s'il manque)
 uv run ruff check . && uv run ruff format --check .
 uv run lint-imports                       # règles d'architecture entre modules
 uv run uvicorn projecthub.entrypoints.web:app --reload
 ```
 
-Puis `http://localhost:8000/healthz` et la documentation OpenAPI sur `http://localhost:8000/docs`.
+Puis `http://localhost:8000/healthz` (le processus répond), `http://localhost:8000/readyz` (la base répond) et la documentation OpenAPI sur `http://localhost:8000/docs`.
+
+Pour qu'une base absente fasse échouer les tests au lieu de les ignorer, comme en CI : `PROJECTHUB_REQUIRE_DB=1 uv run pytest`.
 
 ## Organisation du dépôt
 

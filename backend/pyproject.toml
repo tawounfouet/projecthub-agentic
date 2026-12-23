@@ -7,6 +7,9 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
 ]
 
 [dependency-groups]
@@ -15,6 +18,7 @@ dev = [
     "httpx>=0.28",
     "ruff>=0.8",
     "import-linter>=2.1",
+    "pytest-asyncio>=0.25",
 ]
 
 [build-system]
@@ -27,6 +31,8 @@ packages = ["src/projecthub"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
@@ -39,6 +45,13 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 # Règles d'architecture (ADR-001). À compléter à chaque nouveau module.
 [tool.importlinter]
 root_package = "projecthub"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Le domaine n'importe ni framework web ni base de données"
+type = "forbidden"
+source_modules = ["projecthub.identity.domain", "projecthub.workspace.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "alembic", "psycopg"]
 
 [[tool.importlinter.contracts]]
 name = "Le noyau partagé n'importe aucun module métier"

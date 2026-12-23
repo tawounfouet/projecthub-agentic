@@ -27,7 +27,9 @@ Depuis `backend/` :
 | Action | Commande |
 |---|---|
 | Installer | `uv sync` |
-| Tests | `uv run pytest` |
+| Base de données (dev) | `docker compose up -d postgres` depuis la racine, ou PostgreSQL local (voir README) |
+| Migrations | `uv run alembic upgrade head` ; nouvelle migration : `uv run alembic revision -m "..."` |
+| Tests | `uv run pytest` (avec `PROJECTHUB_REQUIRE_DB=1` pour exiger PostgreSQL) |
 | Lint | `uv run ruff check .` |
 | Format | `uv run ruff format .` |
 | Règles d'architecture | `uv run lint-imports` |
