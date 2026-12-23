@@ -44,6 +44,8 @@ Avant de proposer une PR, les quatre vérifications (tests, lint, format, archit
 - **À l'intérieur d'un module, quatre couches** : `interface` -> `infrastructure` -> `application` -> `domain`. Une couche n'importe que les couches en dessous. `domain` n'importe ni FastAPI, ni SQLAlchemy, ni aucun autre module.
 - **`projecthub.shared`** (noyau partagé) n'importe aucun module métier.
 - **Pas d'accès aux tables d'un autre module** : un schéma PostgreSQL par module.
+- **Toute table qui appartient à un espace utilise le mixin `WorkspaceScoped`** (`projecthub.shared.tenancy`) : le filtre par espace est ajouté automatiquement à chaque requête ORM. Ne jamais l'écrire à la main ; une requête légitimement transverse le déclare avec `execution_options(skip_workspace_filter=True)` et le justifie dans la PR.
+- **Une commande s'exécute dans une `UnitOfWork`** (`projecthub.shared.uow`) : sans `commit()` explicite, tout est annulé.
 - **Un changement d'état et son événement sont écrits dans la même transaction** (journal `events.event`, à partir de N2).
 - **Les invariants vivent dans `domain`** et se testent sans base de données ; ceux qui dépendent de la concurrence se testent contre un vrai PostgreSQL.
 

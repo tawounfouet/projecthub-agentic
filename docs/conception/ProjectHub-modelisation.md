@@ -105,7 +105,8 @@ Le piège à éviter : lire le journal « à partir du dernier numéro de séque
 | `events` | noyau partagé | N2 | 2 |
 | `lineage` | lineage | N2 | 3 |
 | `executors` | executors | N3 | 8 |
-| **Total N0 à N3** | | | **40** |
+| `shared` | noyau partagé | N0 | 1 (`idempotency_key`, pour l'en-tête `Idempotency-Key`) |
+| **Total N0 à N3** | | | **41** |
 
 ```mermaid
 flowchart LR
