@@ -45,7 +45,7 @@ Vérifiés le 2026-12-23 (issues #10 et #12), sur `tawounfouet/learnhub` à jour
 | Préfixe de l'API | `/api/v1` | `/v1`, plus `/healthz` et `/readyz` | Choisi par les interfaces de ProjectHub, section 2 |
 | Processus | API et worker de la file des e-mails | API seule (e-mails envoyés après la réponse) | `worker` et `scheduler` en N4 |
 | Compartiments R2 | médias, sauvegardes | sauvegardes (production) | Preuves des exécutions en N5 |
-| CAPTCHA (Friendly Captcha) | Exigé en recette et en production | Pas encore | À reprendre avant la première ouverture de la recette (#12) |
+| CAPTCHA (Friendly Captcha) | Exigé en recette et en production, à l'inscription | Repris (#12), exigé aussi pour le lien magique et le mot de passe oublié, qui envoient eux aussi un e-mail à une adresse saisie par un visiteur | |
 | Aperçus de pull request (Vercel et branche Neon) | Oui | Pas encore | À reprendre (#12) |
 | Workflow *Variantes* (VM de test hebdomadaires) | Oui | Non | Plus tard, quand une variante sera utilisée |
 | Supervision (Sentry, OpenTelemetry), paiements, back-office, médias | Oui | Non | Selon les besoins de ProjectHub |

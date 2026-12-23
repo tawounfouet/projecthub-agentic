@@ -113,6 +113,7 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 | `POST` | `/v1/auth/signup` | Inscription (e-mail, nom, mot de passe) ; répond toujours `202`, que l'adresse soit libre ou non (pas d'énumération) ; envoie un lien de vérification, ou un e-mail « compte existant ». Le mot de passe n'est appliqué qu'à la vérification du lien |
 | `POST` | `/v1/auth/verify-email` | Valide un jeton de vérification |
 | `POST` | `/v1/auth/login` | Connexion ; pose le cookie de session `ph_session` (`HttpOnly`, `SameSite=Lax`, `Secure` hors dev) et renvoie le jeton CSRF (aussi dans le cookie lisible `ph_csrf`) ; 5 échecs en 15 minutes par adresse et par client : `429` |
+| `GET` | `/v1/auth/captcha` | Réglages publics du contrôle anti-robot (Friendly Captcha) : clé du site et point d'accès ; clé nulle si le contrôle n'est pas actif (dev, tests, aperçus) |
 | `POST` | `/v1/auth/logout` | Révoque la session courante |
 | `POST` | `/v1/auth/magic-link` | Envoie un lien de connexion (comptes vérifiés seulement) ; répond toujours `202` ; au plus 3 demandes en 15 minutes par adresse |
 | `POST` | `/v1/auth/magic-link/confirm` | Consomme le lien (15 minutes, usage unique) et ouvre une session, comme `/login` |
@@ -120,6 +121,8 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 | `POST` | `/v1/auth/password-reset/confirm` | Nouveau mot de passe avec le jeton (1 heure, usage unique) ; ferme toutes les sessions et vaut vérification de l'adresse |
 | `GET` | `/v1/me` | Utilisateur courant et ses espaces |
 | `PATCH` | `/v1/me` | Nom, langue, fuseau horaire ; exception à la règle `If-Match` : le profil n'a pas de numéro de version, chacun ne modifie que le sien |
+
+En recette et en production, `/signup`, `/magic-link` et `/password-reset` exigent `captcha_token`, le jeton du contrôle anti-robot (sinon `422 validation_failed` sur le champ `captcha_token`). Ces trois formulaires envoient un e-mail à une adresse saisie par un visiteur.
 
 ### 3.2 N0 - Espaces de travail
 
@@ -477,6 +480,7 @@ Pour la validation, `errors` est une liste `{ field, message }` : `field` est le
 | `idempotency_conflict` | 409 | Même `Idempotency-Key` avec un corps différent | N0 |
 | `last_owner` | 409 | Retrait ou rétrogradation du dernier propriétaire | N0 |
 | `rate_limited` | 429 | Limite de débit dépassée | N0 |
+| `captcha_unavailable` | 503 | Le service anti-robot ne répond pas : la demande est refusée, avec `Retry-After` | N0 |
 | `database_unavailable` | 503 | Base de données injoignable (sonde `/readyz`, erreurs de connexion) | N0 |
 | `invalid_token` | 400 | Jeton de vérification, de lien magique ou de réinitialisation inconnu, expiré ou déjà utilisé (un seul code pour ne pas aider à deviner) | N0 |
 | `invitation_unavailable` | 409 | Invitation expirée, révoquée ou déjà acceptée | N0 |

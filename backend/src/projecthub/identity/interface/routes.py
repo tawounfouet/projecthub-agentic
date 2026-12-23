@@ -2,7 +2,7 @@
 
 import logging
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -58,6 +58,11 @@ class SignUpBody(BaseModel):
     email: str = Field(max_length=320, examples=["thomas@exemple.fr"])
     display_name: str = Field(max_length=120, examples=["Thomas Awounfouet"])
     password: str = Field(max_length=256)
+    captcha_token: str | None = Field(
+        default=None,
+        max_length=4096,
+        description="Jeton anti-robot (recette et production, voir GET /v1/auth/captcha)",
+    )
 
 
 class VerifyEmailBody(BaseModel):
@@ -69,10 +74,29 @@ class StatusResponse(BaseModel):
     detail: str
 
 
+class CaptchaConfig(BaseModel):
+    """Réglages publics du widget anti-robot ; `sitekey` nul : pas de contrôle."""
+
+    sitekey: str | None
+    endpoint: Literal["eu", "global"]
+
+
+@router.get("/captcha", response_model=CaptchaConfig)
+async def captcha_config(request: Request) -> CaptchaConfig:
+    """Clé de site (publique) du widget : un même build du front sert la recette et la production,
+    la clé vient donc de l'API plutôt que du build."""
+    settings = request.app.state.settings
+    return CaptchaConfig(
+        sitekey=settings.captcha_sitekey if settings.captcha_enabled else None,
+        endpoint=settings.captcha_endpoint,
+    )
+
+
 @router.post("/signup", status_code=202, response_model=StatusResponse)
 async def signup(body: SignUpBody, request: Request, uow: Uow) -> StatusResponse:
     """Inscription. Réponse identique que l'adresse soit libre ou non (pas d'énumération)."""
     state = request.app.state
+    await state.captcha_verifier.verify(body.captcha_token)
     outcome = await sign_up(
         SignUpCommand(email=body.email, display_name=body.display_name, password=body.password),
         users=SqlUserRepository(uow.session),
@@ -258,6 +282,11 @@ async def patch_me(
 
 class EmailBody(BaseModel):
     email: str = Field(max_length=320)
+    captcha_token: str | None = Field(
+        default=None,
+        max_length=4096,
+        description="Jeton anti-robot (recette et production, voir GET /v1/auth/captcha)",
+    )
 
 
 class TokenBody(BaseModel):
@@ -293,6 +322,7 @@ async def magic_link(
     body: EmailBody, request: Request, uow: Uow, background: BackgroundTasks
 ) -> StatusResponse:
     _limit_email_requests(request, "magic_link", body.email)
+    await request.app.state.captcha_verifier.verify(body.captcha_token)
     message = await request_magic_link(
         body.email,
         users=SqlUserRepository(uow.session),
@@ -329,6 +359,7 @@ async def password_reset(
     body: EmailBody, request: Request, uow: Uow, background: BackgroundTasks
 ) -> StatusResponse:
     _limit_email_requests(request, "reset_password", body.email)
+    await request.app.state.captcha_verifier.verify(body.captcha_token)
     message = await request_password_reset(
         body.email,
         users=SqlUserRepository(uow.session),

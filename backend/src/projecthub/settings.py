@@ -8,7 +8,7 @@ import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["dev", "preview", "recette", "production", "test"]
@@ -46,8 +46,40 @@ class Settings(BaseSettings):
     """Par défaut : resend si une clé est fournie, memory en test, console sinon."""
     resend_api_key: SecretStr | None = None
 
+    captcha_api_key: SecretStr | None = None
+    """Friendly Captcha (repris de LearnHub) : sans clé, pas de contrôle anti-robot. Exigé en
+    recette et en production : l'API refuse alors de démarrer sans clés."""
+    captcha_sitekey: str | None = None
+    captcha_verify_url: str = "https://global.frcapi.com/api/v2/captcha/siteverify"
+
     session_cookie_secure: bool | None = None
     """Cookie de session réservé à HTTPS. Par défaut : vrai partout sauf en dev et en test."""
+
+    @property
+    def captcha_enabled(self) -> bool:
+        return bool(
+            self.captcha_api_key
+            and self.captcha_api_key.get_secret_value()
+            and self.captcha_sitekey
+        )
+
+    @property
+    def captcha_required(self) -> bool:
+        """Recette et production sont ouvertes au public ; pas les aperçus, réservés à l'équipe."""
+        return self.environment in ("recette", "production")
+
+    @property
+    def captcha_endpoint(self) -> Literal["eu", "global"]:
+        return "eu" if "://eu." in self.captcha_verify_url else "global"
+
+    @model_validator(mode="after")
+    def _captcha_configured_where_required(self) -> "Settings":
+        if self.captcha_required and not self.captcha_enabled:
+            raise ValueError(
+                "PROJECTHUB_CAPTCHA_API_KEY et PROJECTHUB_CAPTCHA_SITEKEY sont obligatoires en "
+                "recette et en production."
+            )
+        return self
 
     @property
     def effective_session_cookie_secure(self) -> bool:

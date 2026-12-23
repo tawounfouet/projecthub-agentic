@@ -8,6 +8,7 @@ import { Field, FormError } from "@/components/common/Form";
 import { applyApiError } from "@/components/common/forms";
 import { api, unwrap } from "@/lib/api";
 import { AuthLayout, PASSWORD_HINT, TextLink } from "./AuthLayout";
+import { useCaptchaField } from "./captcha";
 import { displayNameField, emailField, newPasswordField } from "./schemas";
 
 const schema = z.object({
@@ -21,6 +22,7 @@ type Values = z.infer<typeof schema>;
 export default function Signup() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [formError, setFormError] = useState<unknown>(null);
+  const captcha = useCaptchaField();
   const {
     register,
     handleSubmit,
@@ -33,11 +35,14 @@ export default function Signup() {
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
+    if (!captcha.ready()) return;
     try {
-      await unwrap(api.POST("/v1/auth/signup", { body: values }));
+      await unwrap(api.POST("/v1/auth/signup", { body: { ...values, captcha_token: captcha.token } }));
       setSentTo(values.email);
     } catch (error) {
-      setFormError(applyApiError(error, setError, ["display_name", "email", "password"]));
+      if (!captcha.afterSubmit(error)) {
+        setFormError(applyApiError(error, setError, ["display_name", "email", "password"]));
+      }
     }
   });
 
@@ -94,7 +99,8 @@ export default function Signup() {
           error={errors.password?.message}
           {...register("password")}
         />
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
+        {captcha.widget}
+        <Button type="submit" className="w-full" disabled={isSubmitting || captcha.pending}>
           {isSubmitting && <Loader2 className="animate-spin" aria-hidden="true" />}
           Créer mon compte
         </Button>

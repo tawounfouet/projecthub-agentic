@@ -88,3 +88,11 @@ class DatabaseUnavailableError(ProjectHubError):
     code = "database_unavailable"
     status = 503
     title = "Base de données indisponible"
+
+
+class CaptchaUnavailableError(ProjectHubError):
+    """Le service anti-robot ne répond pas : la demande est refusée (pas d'ouverture par défaut)."""
+
+    code = "captcha_unavailable"
+    status = 503
+    title = "Contrôle anti-robot indisponible"

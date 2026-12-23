@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from projecthub import __version__
 from projecthub.identity.interface import routes as identity_routes
 from projecthub.settings import Settings, get_settings
+from projecthub.shared.captcha import build_captcha_verifier
 from projecthub.shared.clock import SystemClock
 from projecthub.shared.db import create_engine, create_session_factory
 from projecthub.shared.email import build_email_sender
@@ -51,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.clock = SystemClock()
     app.state.email_sender = build_email_sender(settings)
+    app.state.captcha_verifier = build_captcha_verifier(settings)
     # GET /v1/me liste les espaces de l'utilisateur sans qu'identity importe workspace.
     app.state.workspace_directory = workspace_api.list_user_workspaces
     app.state.login_limiter = FailureLimiter(

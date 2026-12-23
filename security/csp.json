@@ -1,16 +1,49 @@
 {
-  "$comment": "Politique de sécurité du contenu (CSP) de l'application, source unique : gabarits Caddy et Nginx (Ansible) et tests de bout en bout. Reprise de LearnHub (ADR-003). {media} : origine du stockage des fichiers (R2, à partir de N5), {sentry} : ingestion des erreurs du front ; retirées si vides.",
+  "$comment": "Politique de sécurité du contenu (CSP) de l'application, source unique : gabarits Caddy et Nginx (Ansible) et tests de bout en bout. Reprise de LearnHub (ADR-003). {media} : origine du stockage des fichiers (R2, à partir de N5), {sentry} : ingestion des erreurs du front ; retirées si vides. Cadres du contrôle anti-robot Friendly Captcha : *.frcapi.com.",
   "directives": {
-    "default-src": ["'self'"],
-    "script-src": ["'self'"],
-    "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "data:", "blob:", "{media}"],
-    "font-src": ["'self'", "data:"],
-    "connect-src": ["'self'", "{media}", "{sentry}"],
-    "worker-src": ["'self'", "blob:"],
-    "object-src": ["'none'"],
-    "base-uri": ["'self'"],
-    "form-action": ["'self'"],
-    "frame-ancestors": ["'none'"]
+    "default-src": [
+      "'self'"
+    ],
+    "script-src": [
+      "'self'"
+    ],
+    "style-src": [
+      "'self'",
+      "'unsafe-inline'"
+    ],
+    "img-src": [
+      "'self'",
+      "data:",
+      "blob:",
+      "{media}"
+    ],
+    "font-src": [
+      "'self'",
+      "data:"
+    ],
+    "connect-src": [
+      "'self'",
+      "{media}",
+      "{sentry}"
+    ],
+    "frame-src": [
+      "https://*.frcapi.com"
+    ],
+    "worker-src": [
+      "'self'",
+      "blob:"
+    ],
+    "object-src": [
+      "'none'"
+    ],
+    "base-uri": [
+      "'self'"
+    ],
+    "form-action": [
+      "'self'"
+    ],
+    "frame-ancestors": [
+      "'none'"
+    ]
   }
 }

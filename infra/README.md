@@ -70,6 +70,7 @@ Chaque racine a son propre état (`<env>/<racine>/terraform.tfstate` dans R2). L
 | Cloudflare R2 | Le compartiment d'état `projecthub-tfstate`, créé à la main en juridiction UE, et un jeton R2 *Object Read & Write* limité à ce compartiment (identifiant et secret S3). |
 | Neon | Une clé API (recette uniquement). |
 | Resend | Un domaine d'envoi vérifié et une clé API (e-mails de vérification, de connexion et d'invitation). |
+| Friendly Captcha | Une application (clé du site) déclarant le domaine, et une clé API. |
 | Azure | Un abonnement, et une identité pour Terraform (voir ci-dessous). |
 | AWS (facultatif) | Un compte, et un rôle IAM assumable par GitHub (OIDC : fournisseur d'identité `token.actions.githubusercontent.com`, condition sur `repo:tawounfouet/projecthub-agentic:environment:<env>`). En local : un profil (`AWS_PROFILE`). |
 | GCP (facultatif) | Un projet par environnement, un compte de service et un fournisseur Workload Identity Federation pour GitHub (OIDC). En local : `gcloud auth application-default login`. |
@@ -122,7 +123,7 @@ cd ansible && ansible-vault create inventories/staging/group_vars/all/vault.yml 
 
 Le coffre est committé **chiffré** ; la CI refuse un coffre en clair. Pour la recette, la chaîne de connexion vient de `tofu -chdir=terraform/stacks/staging/edge output -raw database_url` (pilote `postgresql+psycopg`, `sslmode=require`).
 
-Secrets de l'API en N0 : la base (`vault_database_url` en recette ; `vault_postgres_app_password` en production et en répétition, la chaîne étant construite à partir de l'adresse privée de la VM PostgreSQL) et l'envoi des e-mails par Resend (`vault_resend_api_key`, `vault_mail_from` sur un domaine vérifié chez Resend). Les autres réglages de l'API (`templates/api.env.j2`) sont déduits de l'environnement : `PROJECTHUB_ENVIRONMENT=recette` (staging et rehearsal) ou `production`, adresse du site, cookie de session `Secure`.
+Secrets de l'API en N0 : la base (`vault_database_url` en recette ; `vault_postgres_app_password` en production et en répétition, la chaîne étant construite à partir de l'adresse privée de la VM PostgreSQL) et l'envoi des e-mails par Resend (`vault_resend_api_key`, `vault_mail_from` sur un domaine vérifié chez Resend), et le contrôle anti-robot Friendly Captcha (`vault_captcha_api_key`, `vault_captcha_sitekey` ; déclarer le domaine du site dans l'application Friendly Captcha ; `app_captcha_endpoint: eu` choisit le point d'accès européen). Sans clés Friendly Captcha, l'API refuse de démarrer en recette et en production. Les autres réglages de l'API (`templates/api.env.j2`) sont déduits de l'environnement : `PROJECTHUB_ENVIRONMENT=recette` (staging et rehearsal) ou `production`, adresse du site, cookie de session `Secure`.
 
 En production et en répétition, il faut aussi un jeton R2 *Object Read & Write* limité au compartiment `projecthub-<env>-backups` (pour pgBackRest) et une phrase de chiffrement des sauvegardes, **à conserver hors des serveurs** : sans elle, aucune restauration n'est possible.
 

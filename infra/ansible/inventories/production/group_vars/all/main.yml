@@ -11,6 +11,10 @@ postgres_backup_checkin_url: "{{ vault_backup_checkin_url | default('') }}"
 postgres_disk_checkin_url: "{{ vault_disk_checkin_url | default('') }}"
 app_resend_api_key: "{{ vault_resend_api_key }}"
 app_mail_from: "{{ vault_mail_from }}"
+# Friendly Captcha, obligatoire : l'API refuse de démarrer sans ces clés.
+app_captcha_api_key: "{{ vault_captcha_api_key }}"
+app_captcha_sitekey: "{{ vault_captcha_sitekey }}"
+app_captcha_endpoint: eu
 app_registry_username: "{{ vault_registry_username | default('') }}"
 app_registry_token: "{{ vault_registry_token | default('') }}"
 

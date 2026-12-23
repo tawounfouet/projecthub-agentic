@@ -1,6 +1,36 @@
 {
   "components": {
     "schemas": {
+      "CaptchaConfig": {
+        "description": "Réglages publics du widget anti-robot ; `sitekey` nul : pas de contrôle.",
+        "properties": {
+          "endpoint": {
+            "enum": [
+              "eu",
+              "global"
+            ],
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "sitekey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sitekey"
+          }
+        },
+        "required": [
+          "sitekey",
+          "endpoint"
+        ],
+        "title": "CaptchaConfig",
+        "type": "object"
+      },
       "ChangeRoleBody": {
         "properties": {
           "role": {
@@ -48,6 +78,19 @@
       },
       "EmailBody": {
         "properties": {
+          "captcha_token": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton anti-robot (recette et production, voir GET /v1/auth/captcha)",
+            "title": "Captcha Token"
+          },
           "email": {
             "maxLength": 320,
             "title": "Email",
@@ -551,6 +594,19 @@
       },
       "SignUpBody": {
         "properties": {
+          "captcha_token": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton anti-robot (recette et production, voir GET /v1/auth/captcha)",
+            "title": "Captcha Token"
+          },
           "display_name": {
             "examples": [
               "Thomas Awounfouet"
@@ -800,6 +856,28 @@
         "summary": "Readyz",
         "tags": [
           "santé"
+        ]
+      }
+    },
+    "/v1/auth/captcha": {
+      "get": {
+        "description": "Clé de site (publique) du widget : un même build du front sert la recette et la production,\nla clé vient donc de l'API plutôt que du build.",
+        "operationId": "captcha_config_v1_auth_captcha_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptchaConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Captcha Config",
+        "tags": [
+          "comptes"
         ]
       }
     },
