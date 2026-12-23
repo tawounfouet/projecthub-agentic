@@ -79,6 +79,17 @@
             "title": "Environment",
             "type": "string"
           },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
           "status": {
             "title": "Status",
             "type": "string"

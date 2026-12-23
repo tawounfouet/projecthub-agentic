@@ -16,6 +16,7 @@ class Health(BaseModel):
     status: str
     version: str
     environment: str
+    release: str | None = None
 
 
 class Readiness(BaseModel):
@@ -24,7 +25,13 @@ class Readiness(BaseModel):
 
 @router.get("/healthz", response_model=Health)
 def healthz() -> Health:
-    return Health(status="ok", version=__version__, environment=get_settings().environment)
+    settings = get_settings()
+    return Health(
+        status="ok",
+        version=__version__,
+        environment=settings.environment,
+        release=settings.release,
+    )
 
 
 @router.get("/readyz", response_model=Readiness)

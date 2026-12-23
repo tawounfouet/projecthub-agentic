@@ -1,8 +1,10 @@
 """Réglages de l'application.
 
-Lus depuis l'environnement (préfixe PROJECTHUB_) ou un fichier .env.
+Lus depuis l'environnement (préfixe PROJECTHUB_) ou un fichier .env (un autre fichier avec
+PROJECTHUB_ENV_FILE, par exemple l'environnement de l'API sur une VM pour les migrations).
 """
 
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -14,10 +16,17 @@ EmailBackend = Literal["console", "memory", "resend"]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="PROJECTHUB_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="PROJECTHUB_",
+        env_file=os.environ.get("PROJECTHUB_ENV_FILE", ".env"),
+        extra="ignore",
+    )
 
     environment: Environment = "dev"
     log_level: str = "INFO"
+    release: str | None = None
+    """Version déployée (SHA du commit), inscrite dans l'image par la CI. Exposée par /healthz : le
+    déploiement vérifie que c'est bien la version attendue qui répond."""
     errors_base_url: str = "/errors/"
     """Préfixe du champ `type` des erreurs problem+json (RFC 9457)."""
 
