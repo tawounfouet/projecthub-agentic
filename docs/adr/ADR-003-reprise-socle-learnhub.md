@@ -34,6 +34,7 @@ Ce que ProjectHub ajoute ou change :
 - [ ] Structure de `infra/` (Terraform, Ansible) et variables à renommer.
 - [ ] Configuration de la CI et des environnements de preview.
 - [ ] Gestion des réglages (variables d'environnement, fichiers `.env`).
+- [x] Socle frontend (#10) : Vite, React, TypeScript, Tailwind et design system, composants shadcn/ui, TanStack Query, client `openapi-fetch` typé par `openapi-typescript`, ESLint, Prettier et Vitest repris ; couleur principale propre à ProjectHub (indigo).
 
 ## Conséquences
 

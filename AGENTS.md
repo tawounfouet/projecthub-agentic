@@ -35,7 +35,17 @@ Depuis `backend/` :
 | Règles d'architecture | `uv run lint-imports` |
 | Lancer l'API | `uv run uvicorn projecthub.entrypoints.web:app --reload` |
 
-Avant de proposer une PR, les quatre vérifications (tests, lint, format, architecture) doivent passer.
+Depuis `frontend/` :
+
+| Action | Commande |
+|---|---|
+| Installer | `npm install` (ou `npm ci` en CI) |
+| Lancer | `npm run dev` (relaie `/v1` vers l'API locale) |
+| Tests | `npm test` |
+| Lint, typage, format | `npm run lint`, `npm run typecheck`, `npm run format` |
+| Types de l'API | `npm run api:generate` après tout changement de route ou de schéma du backend |
+
+Avant de proposer une PR, les quatre vérifications (tests, lint, format, architecture) doivent passer, et côté frontend : lint, typage, tests, build et contrat d'API à jour.
 
 ## 4. Règles d'architecture (vérifiées en CI)
 

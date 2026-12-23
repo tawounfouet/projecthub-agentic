@@ -2,12 +2,16 @@
 
 from pydantic import BaseModel
 
-from projecthub.shared.errors import ConflictError, NotFoundError
+from projecthub.shared.errors import ConflictError, NotFoundError, ValidationFailedError
 
 
 class LastOwnerError(ConflictError):
     code = "last_owner"
     title = "Un espace doit garder au moins un propriétaire"
+
+
+class BadNameError(ValidationFailedError):
+    field = "name"
 
 
 class Payload(BaseModel):
@@ -27,6 +31,14 @@ def add_test_routes(app):
     @app.post("/_test/validate")
     def validate(payload: Payload):
         return payload
+
+    @app.get("/_test/bad-name")
+    def raise_bad_name():
+        raise BadNameError("Le nom doit contenir entre 1 et 80 caractères.")
+
+    @app.get("/_test/bad-role")
+    def raise_bad_role():
+        raise ValidationFailedError("On n'invite pas un propriétaire.", field="role")
 
     @app.get("/_test/crash")
     def crash():
@@ -68,6 +80,20 @@ def test_validation_errors_list_each_field(app, client):
         client.post("/_test/validate", json={"name": "x"}), 422, "validation_failed"
     )
     assert any(error["loc"][-1] == "count" for error in body["errors"])
+    count = next(error for error in body["errors"] if error["field"] == "count")
+    assert count["message"] == "Ce champ est obligatoire."
+
+
+def test_domain_validation_errors_name_their_field(app, client):
+    """L'interface affiche le message à côté du champ concerné."""
+    add_test_routes(app)
+    body = assert_problem(client.get("/_test/bad-name"), 422, "validation_failed")
+    assert body["errors"] == [
+        {"field": "name", "message": "Le nom doit contenir entre 1 et 80 caractères."}
+    ]
+    body = assert_problem(client.get("/_test/bad-role"), 422, "validation_failed")
+    assert body["errors"][0]["field"] == "role"
+    assert "field" not in body
 
 
 def test_method_not_allowed_is_a_problem(client):

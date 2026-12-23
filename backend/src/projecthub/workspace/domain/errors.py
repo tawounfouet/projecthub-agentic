@@ -5,10 +5,12 @@ from projecthub.shared.errors import ConflictError, ValidationFailedError
 
 class InvalidWorkspaceNameError(ValidationFailedError):
     title = "Nom d'espace invalide"
+    field = "name"
 
 
 class InvalidSlugError(ValidationFailedError):
     title = "Identifiant d'espace invalide"
+    field = "slug"
 
 
 class InvalidInvitationError(ValidationFailedError):

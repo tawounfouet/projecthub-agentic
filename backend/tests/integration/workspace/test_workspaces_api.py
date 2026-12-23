@@ -27,6 +27,9 @@ def test_the_creator_becomes_owner(people):
     assert [(w["slug"], w["role"]) for w in listed["data"]] == [("webtech-solutions", "owner")]
     assert listed["next_cursor"] is None
 
+    me = alice.client.get("/v1/me").json()
+    assert [(w["slug"], w["role"]) for w in me["workspaces"]] == [("webtech-solutions", "owner")]
+
     detail = alice.client.get("/v1/workspaces/webtech-solutions")
     assert detail.status_code == 200
     assert detail.headers["etag"] == '"1"'

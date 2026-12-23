@@ -1,7 +1,8 @@
 """Ports du module identity : ce dont les cas d'usage ont besoin, sans dire comment."""
 
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from projecthub.identity.domain.email import EmailAddress
@@ -39,3 +40,17 @@ class OneTimeTokenRepository(Protocol):
     async def add(self, token: OneTimeToken) -> None: ...
     async def get_by_token_hash(self, token_hash: str) -> OneTimeToken | None: ...
     async def save(self, token: OneTimeToken) -> None: ...
+
+
+class WorkspaceSummary(Protocol):
+    id: UUID
+    name: str
+    slug: str
+    role: str
+
+
+class WorkspaceDirectory(Protocol):
+    """Espaces d'un utilisateur, fournis par le module workspace et branchés par le point
+    d'entrée : identity ne dépend pas de workspace."""
+
+    async def __call__(self, session: Any, user_id: UUID) -> Sequence[WorkspaceSummary]: ...

@@ -18,7 +18,9 @@ def _clean_email(email: str) -> str:
     cleaned = email.strip()
     local, sep, domain = cleaned.rpartition("@")
     if not sep or not local or "." not in domain or len(cleaned) > 320:
-        raise InvalidInvitationError(f"« {cleaned} » n'est pas une adresse e-mail valide.")
+        raise InvalidInvitationError(
+            f"« {cleaned} » n'est pas une adresse e-mail valide.", field="email"
+        )
     return cleaned
 
 
@@ -48,7 +50,9 @@ class Invitation:
         ttl: timedelta = DEFAULT_TTL,
     ) -> "Invitation":
         if role not in INVITABLE_ROLES:
-            raise InvalidInvitationError("On n'invite pas directement un propriétaire.")
+            raise InvalidInvitationError(
+                "On n'invite pas directement un propriétaire.", field="role"
+            )
         now = clock.now()
         return cls(
             id=new_id(),
