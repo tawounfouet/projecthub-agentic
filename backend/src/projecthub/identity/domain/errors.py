@@ -1,6 +1,11 @@
 """Erreurs du domaine identity."""
 
-from projecthub.shared.errors import ProjectHubError, ValidationFailedError
+from projecthub.shared.errors import (
+    ForbiddenError,
+    ProjectHubError,
+    UnauthenticatedError,
+    ValidationFailedError,
+)
 
 
 class InvalidEmailError(ValidationFailedError):
@@ -24,3 +29,16 @@ class InvalidTokenError(ProjectHubError):
     code = "invalid_token"
     status = 400
     title = "Lien invalide ou expiré"
+
+
+class InvalidCredentialsError(UnauthenticatedError):
+    """Adresse inconnue, mot de passe faux, compte non vérifié ou désactivé : une seule
+    réponse, pour ne rien révéler."""
+
+    code = "invalid_credentials"
+    title = "Adresse e-mail ou mot de passe incorrect"
+
+
+class CsrfError(ForbiddenError):
+    code = "csrf_failed"
+    title = "Jeton CSRF absent ou invalide"

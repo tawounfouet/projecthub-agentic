@@ -1,17 +1,34 @@
-"""Routes HTTP du module identity : /v1/auth (interfaces, section 3.1)."""
+"""Routes HTTP du module identity : /v1/auth et /v1/me (interfaces, section 3.1)."""
 
 import logging
 from functools import lru_cache
 from typing import Annotated
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, Field, field_validator
 
+from projecthub.identity.application.sessions import (
+    ProfileChanges,
+    login,
+    logout,
+    update_profile,
+)
 from projecthub.identity.application.signup import SignUpCommand, sign_up, verify_email
+from projecthub.identity.domain.errors import InvalidCredentialsError
+from projecthub.identity.domain.session import DEFAULT_SESSION_TTL
+from projecthub.identity.domain.user import User
 from projecthub.identity.infrastructure.password_hasher import Argon2PasswordHasher
 from projecthub.identity.infrastructure.repositories import (
     SqlOneTimeTokenRepository,
+    SqlSessionRepository,
     SqlUserRepository,
+)
+from projecthub.identity.interface.auth import (
+    CurrentSession,
+    clear_auth_cookies,
+    set_auth_cookies,
 )
 from projecthub.shared.http.dependencies import get_uow
 from projecthub.shared.uow import UnitOfWork
@@ -21,6 +38,7 @@ logger = logging.getLogger("projecthub.identity")
 Uow = Annotated[UnitOfWork, Depends(get_uow)]
 
 router = APIRouter(prefix="/v1/auth", tags=["comptes"])
+me_router = APIRouter(prefix="/v1/me", tags=["comptes"])
 
 
 @lru_cache
@@ -77,3 +95,121 @@ async def verify(body: VerifyEmailBody, request: Request, uow: Uow) -> StatusRes
     )
     await uow.commit()
     return StatusResponse(status="verified", detail="Adresse e-mail confirmée.")
+
+
+class LoginBody(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=256)
+
+
+class MeResponse(BaseModel):
+    id: UUID
+    email: str
+    display_name: str
+    locale: str
+    timezone: str
+    email_verified: bool
+
+    @classmethod
+    def of(cls, user: User) -> "MeResponse":
+        return cls(
+            id=user.id,
+            email=user.email.value,
+            display_name=user.display_name,
+            locale=user.locale,
+            timezone=user.timezone,
+            email_verified=user.is_email_verified,
+        )
+
+
+class LoginResponse(BaseModel):
+    user: MeResponse
+    csrf_token: str
+
+
+def _limiter_key(request: Request, email: str) -> str:
+    client = request.client.host if request.client else "inconnu"
+    return f"{email.strip().casefold()}|{client}"
+
+
+@router.post("/login", response_model=LoginResponse)
+async def login_route(
+    body: LoginBody, request: Request, response: Response, uow: Uow
+) -> LoginResponse:
+    state = request.app.state
+    key = _limiter_key(request, body.email)
+    state.login_limiter.check(key)
+    try:
+        result = await login(
+            body.email,
+            body.password,
+            users=SqlUserRepository(uow.session),
+            sessions=SqlSessionRepository(uow.session),
+            hasher=password_hasher(),
+            clock=state.clock,
+            ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+        )
+    except InvalidCredentialsError:
+        state.login_limiter.record_failure(key)
+        raise
+    await uow.commit()
+    state.login_limiter.reset(key)
+    set_auth_cookies(
+        response,
+        session_token=result.session_token,
+        csrf_token=result.csrf_token,
+        max_age=int(DEFAULT_SESSION_TTL.total_seconds()),
+        secure=state.settings.effective_session_cookie_secure,
+    )
+    return LoginResponse(user=MeResponse.of(result.user), csrf_token=result.csrf_token)
+
+
+@router.post("/logout", status_code=204)
+async def logout_route(
+    current: CurrentSession, request: Request, response: Response, uow: Uow
+) -> Response:
+    _, session = current
+    await logout(session, sessions=SqlSessionRepository(uow.session), clock=request.app.state.clock)
+    await uow.commit()
+    response.status_code = 204
+    clear_auth_cookies(response, secure=request.app.state.settings.effective_session_cookie_secure)
+    return response
+
+
+class ProfileBody(BaseModel):
+    display_name: str | None = Field(default=None, max_length=120)
+    locale: str | None = Field(default=None, pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("Fuseau horaire inconnu (exemple : Europe/Paris).") from exc
+        return value
+
+
+@me_router.get("", response_model=MeResponse)
+async def get_me(current: CurrentSession) -> MeResponse:
+    user, _ = current
+    return MeResponse.of(user)
+
+
+@me_router.patch("", response_model=MeResponse)
+async def patch_me(
+    body: ProfileBody, current: CurrentSession, request: Request, uow: Uow
+) -> MeResponse:
+    user, _ = current
+    updated = await update_profile(
+        user,
+        ProfileChanges(display_name=body.display_name, locale=body.locale, timezone=body.timezone),
+        users=SqlUserRepository(uow.session),
+        clock=request.app.state.clock,
+    )
+    await uow.commit()
+    return MeResponse.of(updated)

@@ -81,14 +81,16 @@ def test_verify_email_is_idempotent(clock):
 
 
 def test_session_is_valid_until_expiry_or_revocation(clock):
-    session = Session.open(user_id=USER_ID, token_hash="h", clock=clock, ttl=timedelta(hours=1))
+    session = Session.open(
+        user_id=USER_ID, token_hash="h", csrf_token_hash="c", clock=clock, ttl=timedelta(hours=1)
+    )
     assert session.is_valid(clock)
     clock.advance(timedelta(hours=1))
     assert not session.is_valid(clock)
 
 
 def test_revoked_session_is_invalid_and_keeps_first_revocation_date(clock):
-    session = Session.open(user_id=USER_ID, token_hash="h", clock=clock)
+    session = Session.open(user_id=USER_ID, token_hash="h", csrf_token_hash="c", clock=clock)
     session.revoke(clock)
     clock.advance(timedelta(minutes=5))
     session.revoke(clock)

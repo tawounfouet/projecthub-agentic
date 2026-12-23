@@ -112,13 +112,13 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 |---|---|---|
 | `POST` | `/v1/auth/signup` | Inscription (e-mail, nom, mot de passe) ; répond toujours `202`, que l'adresse soit libre ou non (pas d'énumération) ; envoie un lien de vérification, ou un e-mail « compte existant ». Le mot de passe n'est appliqué qu'à la vérification du lien |
 | `POST` | `/v1/auth/verify-email` | Valide un jeton de vérification |
-| `POST` | `/v1/auth/login` | Connexion ; pose le cookie de session |
+| `POST` | `/v1/auth/login` | Connexion ; pose le cookie de session `ph_session` (`HttpOnly`, `SameSite=Lax`, `Secure` hors dev) et renvoie le jeton CSRF (aussi dans le cookie lisible `ph_csrf`) ; 5 échecs en 15 minutes par adresse et par client : `429` |
 | `POST` | `/v1/auth/logout` | Révoque la session courante |
 | `POST` | `/v1/auth/magic-link` | Envoie un lien de connexion |
 | `POST` | `/v1/auth/password-reset` | Demande de réinitialisation |
 | `POST` | `/v1/auth/password-reset/confirm` | Nouveau mot de passe avec le jeton |
 | `GET` | `/v1/me` | Utilisateur courant et ses espaces |
-| `PATCH` | `/v1/me` | Nom, langue, fuseau horaire |
+| `PATCH` | `/v1/me` | Nom, langue, fuseau horaire ; exception à la règle `If-Match` : le profil n'a pas de numéro de version, chacun ne modifie que le sien |
 
 ### 3.2 N0 - Espaces de travail
 
@@ -459,6 +459,8 @@ Toutes les erreurs suivent le format `application/problem+json` (RFC 9457), avec
 |---|---|---|---|
 | `validation_failed` | 422 | Corps ou paramètres invalides ; détail par champ dans `errors` | N0 |
 | `unauthenticated` | 401 | Pas de session ou de jeton valide | N0 |
+| `invalid_credentials` | 401 | Connexion refusée : adresse inconnue, mot de passe faux, compte non vérifié ou désactivé (un seul code, pour ne rien révéler) | N0 |
+| `csrf_failed` | 403 | Requête qui modifie sans jeton CSRF valide dans `X-CSRF-Token` | N0 |
 | `forbidden` | 403 | Rôle insuffisant, ou action interdite à un agent | N0 |
 | `not_found` | 404 | Ressource absente, ou dans un espace dont l'utilisateur n'est pas membre (on ne révèle pas son existence) | N0 |
 | `version_required` | 428 | `PATCH` sans `If-Match` | N0 |
