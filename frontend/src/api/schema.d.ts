@@ -422,6 +422,8 @@ export interface components {
     Health: {
       /** Environment */
       environment: string;
+      /** Release */
+      release?: string | null;
       /** Status */
       status: string;
       /** Version */

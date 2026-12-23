@@ -1,0 +1,60 @@
+# {{ ansible_managed }}
+{
+	email {{ app_acme_email }}
+}
+
+{{ app_domain_name }} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "{{ app_content_security_policy }}"
+{% if app_noindex %}
+		X-Robots-Tag "noindex, nofollow"
+{% endif %}
+		-Server
+	}
+
+{% if app_maintenance | bool %}
+	# Mode maintenance : seule la santé de l'API reste joignable.
+	handle /healthz {
+		reverse_proxy {{ app_api_upstream }}
+	}
+
+	handle {
+		root * {{ app_web_root }}/maintenance
+		rewrite * /index.html
+		header Retry-After "600"
+		header Cache-Control "no-store"
+		file_server {
+			status 503
+		}
+	}
+{% else %}
+	# API REST (/v1) et santé : même origine que le front, donc ni CORS ni cookie tiers.
+	@api path /v1/* /healthz /readyz
+	handle @api {
+		reverse_proxy {{ app_api_upstream }}
+	}
+
+	# Front : fichiers statiques de la version en service, repli SPA.
+	handle {
+		root * {{ app_web_root }}/current
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+{% endif %}
+
+	log {
+		output stdout
+		format json
+	}
+}

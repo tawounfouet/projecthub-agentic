@@ -1,0 +1,152 @@
+---
+# Déploiement d'une version : front statique et API (image Docker ou environnement Python,
+# selon app_runtime). En cas d'échec après la bascule, la version précédente est remise en
+# service. Les migrations ne sont pas annulées : elles doivent rester compatibles avec la
+# version précédente (ajouts d'abord, suppressions à la version suivante).
+
+- name: Vérifier les paramètres du déploiement
+  ansible.builtin.assert:
+    that:
+      - app_version is match('^[A-Za-z0-9._-]+$')
+      - app_front_archive | length > 0
+      - app_runtime != 'systemd' or app_backend_archive | length > 0
+    fail_msg: >-
+      Indiquer -e app_version=<étiquette> -e app_front_archive=<archive du front>
+      (et -e app_backend_archive=<archive de backend/> en mode systemd).
+    quiet: true
+
+- name: Lire la version en service
+  ansible.builtin.slurp:
+    src: "{{ app_root }}/VERSION"
+  register: app_current_version
+  failed_when: false
+
+- name: Retenir la version précédente
+  ansible.builtin.set_fact:
+    app_previous_version: "{{ (app_current_version.content | default('') | b64decode | trim) }}"
+
+- name: Créer le dossier de la version du front
+  ansible.builtin.file:
+    path: "{{ app_root }}/web/releases/{{ app_version }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0755"
+
+- name: Décompresser le front
+  ansible.builtin.unarchive:
+    src: "{{ app_front_archive }}"
+    dest: "{{ app_root }}/web/releases/{{ app_version }}"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+
+# Avant toute bascule : le front doit être le build de cette version (version.json).
+- name: Lire l'identité du front à publier
+  ansible.builtin.slurp:
+    src: "{{ app_root }}/web/releases/{{ app_version }}/version.json"
+  register: app_front_metadata
+
+- name: Vérifier l'identité du front à publier
+  ansible.builtin.assert:
+    that:
+      - (app_front_metadata.content | b64decode | from_json).commit_sha | default('') == app_version
+    fail_msg: "L'archive du front n'est pas le build de release de {{ app_version }} (version.json)."
+    quiet: true
+
+- name: Préparer l'API de la nouvelle version
+  ansible.builtin.include_tasks: "prepare_{{ app_runtime }}.yml"
+
+- name: Basculer vers la nouvelle version
+  block:
+    - name: Mettre la nouvelle API en service
+      ansible.builtin.include_tasks: "switch_{{ app_runtime }}.yml"
+      vars:
+        app_switch_version: "{{ app_version }}"
+        app_switch_migrate: true
+
+    - name: Publier le front
+      ansible.builtin.file:
+        src: "releases/{{ app_version }}"
+        dest: "{{ app_root }}/web/current"
+        state: link
+        force: true
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+
+    - name: Enregistrer la version en service
+      ansible.builtin.copy:
+        dest: "{{ app_root }}/VERSION"
+        content: "{{ app_version }}\n"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0644"
+
+    - name: Recharger le proxy (premier déploiement)
+      ansible.builtin.meta: flush_handlers
+
+    - name: Contrôler l'API depuis l'extérieur
+      when: app_external_check | bool
+      ansible.builtin.uri:
+        url: "https://{{ app_domain_name }}/readyz"
+        status_code: 200
+      register: app_health
+      until: app_health.status == 200
+      retries: 12
+      delay: 5
+
+    - name: Contrôler le front
+      when: app_external_check | bool
+      ansible.builtin.uri:
+        url: "https://{{ app_domain_name }}/"
+        return_content: true
+      register: app_index
+      failed_when: app_index.status != 200 or '<div id="root">' not in app_index.content
+
+    # Pendant une bascule (migrate.yml), le domaine désigne encore l'ancien fournisseur.
+    - name: Vérifier l'identité de la release exposée
+      when: app_external_check | bool
+      ansible.builtin.uri:
+        url: "https://{{ app_domain_name }}/version.json"
+        return_content: true
+        status_code: 200
+      register: app_release_metadata
+      failed_when: >-
+        app_release_metadata.status != 200 or
+        app_release_metadata.json.commit_sha | default('') != app_version
+
+  rescue:
+    - name: Remettre la version précédente en service
+      when: app_previous_version | length > 0
+      block:
+        - name: Remettre l'API précédente en service
+          ansible.builtin.include_tasks: "switch_{{ app_runtime }}.yml"
+          vars:
+            app_switch_version: "{{ app_previous_version }}"
+            app_switch_migrate: false
+
+        - name: Republier le front précédent
+          ansible.builtin.file:
+            src: "releases/{{ app_previous_version }}"
+            dest: "{{ app_root }}/web/current"
+            state: link
+            force: true
+            owner: "{{ app_user }}"
+            group: "{{ app_user }}"
+
+        - name: Enregistrer la version remise en service
+          ansible.builtin.copy:
+            dest: "{{ app_root }}/VERSION"
+            content: "{{ app_previous_version }}\n"
+            owner: "{{ app_user }}"
+            group: "{{ app_user }}"
+            mode: "0644"
+
+    - name: Signaler l'échec du déploiement
+      ansible.builtin.fail:
+        msg: >-
+          Échec du déploiement de {{ app_version }}.
+          {{ 'Version ' ~ app_previous_version ~ ' remise en service.' if app_previous_version | length > 0 else 'Aucune version précédente.' }}
+          Tâche en échec : {{ ansible_failed_task.name | default('?') }}.
+
+- name: Nettoyer les anciennes versions
+  ansible.builtin.import_tasks: cleanup.yml

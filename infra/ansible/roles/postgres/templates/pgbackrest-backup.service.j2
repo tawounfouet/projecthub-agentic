@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Sauvegarde pgBackRest ({{ item }})
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/bin/pgbackrest --stanza={{ postgres_pgbackrest_stanza }} --type={{ item }} backup
+{% if postgres_backup_checkin_url %}
+# Signal de vie après une sauvegarde réussie seulement : un échec se voit à son absence.
+ExecStartPost=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null {{ postgres_backup_checkin_url }}
+{% endif %}

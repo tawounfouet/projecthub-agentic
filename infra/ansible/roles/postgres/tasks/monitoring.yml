@@ -1,0 +1,46 @@
+---
+# Signal de vie du disque des données (docs/operations/MONITORING.md) ; celui des sauvegardes est
+# envoyé par les services pgBackRest eux-mêmes.
+- name: Installer curl (signaux de vie)
+  ansible.builtin.apt:
+    name: curl
+    state: present
+
+- name: Créer le dossier des scripts de supervision
+  ansible.builtin.file:
+    path: /usr/local/lib/projecthub
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: postgres_disk_checkin_url | length > 0
+
+- name: Installer le script de contrôle du disque
+  ansible.builtin.template:
+    src: projecthub-disk-check.sh.j2
+    dest: /usr/local/lib/projecthub/disk-check.sh
+    owner: root
+    group: root
+    mode: "0755"
+  when: postgres_disk_checkin_url | length > 0
+
+- name: Installer le contrôle du disque des données
+  ansible.builtin.template:
+    src: "projecthub-disk-check.{{ item }}.j2"
+    dest: "/etc/systemd/system/projecthub-disk-check.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  notify: Recharger systemd
+  when: postgres_disk_checkin_url | length > 0
+
+- name: Recharger systemd avant d'activer le contrôle du disque
+  ansible.builtin.meta: flush_handlers
+
+- name: Activer le contrôle du disque des données
+  ansible.builtin.systemd_service:
+    name: projecthub-disk-check.timer
+    enabled: true
+    state: started
+  when: postgres_disk_checkin_url | length > 0

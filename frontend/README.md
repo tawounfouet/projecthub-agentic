@@ -11,6 +11,10 @@ npm run dev     # http://localhost:5173 ; /v1 est relayé vers l'API sur http://
 
 Le front et l'API sont servis sur la même origine (relais de Vite en développement, reverse proxy ensuite) : le cookie de session `HttpOnly` et le cookie CSRF lisible fonctionnent sans CORS. Pour une API sur une autre origine : `VITE_API_URL` (voir `.env.example`).
 
+## Tests de bout en bout
+
+`npm run test:e2e` joue la démo de N0 (`e2e/demo-n0.spec.ts`) dans Chrome, contre l'API réelle, sous la CSP de production (`security/csp.json`). Prérequis : l'API sur `http://localhost:8000` avec `PROJECTHUB_EMAIL_BACKEND=console`, sa sortie dans le fichier désigné par `E2E_API_LOG` (les tests y lisent les liens des e-mails). La CI (job « Bout en bout ») prépare tout cela avec PostgreSQL.
+
 ## Organisation
 
 ```

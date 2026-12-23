@@ -1,0 +1,122 @@
+---
+# Rendu des gabarits du rôle app pour chaque variante (repris de LearnHub, ADR-003), sans VM.
+#   ansible-playbook tests/render.yml -e render_runtime=systemd -e render_proxy=nginx
+# Le résultat va dans .render/<runtime>-<proxy>/ ; les contrôles portent sur le contenu.
+- name: Rendre les gabarits du rôle app
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    render_runtime: docker
+    render_proxy: caddy
+    render_maintenance: false
+    render_dir: "{{ playbook_dir }}/.render/{{ render_runtime }}-{{ render_proxy }}{{ '-maintenance' if render_maintenance | bool else '' }}"
+    templates_dir: "{{ playbook_dir }}/../roles/app/templates"
+  tasks:
+    - name: Charger les valeurs par défaut du rôle
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../roles/app/defaults/main.yml"
+
+    - name: Fixer la variante et les valeurs d'essai
+      ansible.builtin.set_fact:
+        app_runtime: "{{ render_runtime }}"
+        app_proxy: "{{ render_proxy }}"
+        app_maintenance: "{{ render_maintenance | bool }}"
+        app_domain: projecthub.example.com
+        acme_email: ops@example.com
+        ph_environment: staging
+        app_csp_file: "{{ playbook_dir }}/../../../security/csp.json"
+        app_csp_media_origin: https://compte.r2.cloudflarestorage.com
+
+    - name: Créer le dossier de rendu
+      ansible.builtin.file:
+        path: "{{ render_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Rendre les gabarits
+      ansible.builtin.template:
+        src: "{{ templates_dir }}/{{ item }}.j2"
+        dest: "{{ render_dir }}/{{ item | basename }}"
+        mode: "0644"
+      loop:
+        - Caddyfile
+        - compose.yml
+        - nginx/nginx.conf
+        - nginx/projecthub.conf
+        - systemd/projecthub-api.service
+        - api.env
+
+    - name: Lire le rendu
+      ansible.builtin.set_fact:
+        render_caddy: "{{ lookup('ansible.builtin.file', render_dir ~ '/Caddyfile') }}"
+        render_compose: "{{ lookup('ansible.builtin.file', render_dir ~ '/compose.yml') | from_yaml }}"
+        render_nginx: "{{ lookup('ansible.builtin.file', render_dir ~ '/projecthub.conf') }}"
+        render_unit: "{{ lookup('ansible.builtin.file', render_dir ~ '/projecthub-api.service') }}"
+        render_env: "{{ lookup('ansible.builtin.file', render_dir ~ '/api.env') }}"
+
+    - name: Contrôler la politique CSP (source security/csp.json, origine des médias)
+      vars:
+        csp_start: 'Content-Security-Policy "default-src ''self''; script-src ''self'';'
+        csp_media: "img-src 'self' data: blob: https://compte.r2.cloudflarestorage.com;"
+        csp_end: 'frame-ancestors ''none''"'
+        csp_connect: "connect-src 'self' https://compte.r2.cloudflarestorage.com;"
+      ansible.builtin.assert:
+        that:
+          - csp_start in render_caddy and ('add_header ' ~ csp_start) in render_nginx
+          - csp_media in render_caddy and csp_media in render_nginx
+          - csp_end in render_caddy and csp_end in render_nginx
+          - "'{media}' not in render_caddy and '{media}' not in render_nginx"
+          - "'{sentry}' not in render_caddy and '{sentry}' not in render_nginx"
+          - csp_connect in render_caddy and csp_connect in render_nginx
+          - "'Strict-Transport-Security' in render_caddy and 'Strict-Transport-Security' in render_nginx"
+
+    - name: Contrôler l'adresse de l'API et les dossiers du front
+      ansible.builtin.assert:
+        that:
+          - (app_api_upstream ~ '') in render_caddy
+          - "('proxy_pass http://' ~ app_api_upstream) in render_nginx"
+          - (app_web_root ~ ('/maintenance' if app_maintenance | bool else '/current')) in render_caddy
+          - (app_web_root ~ ('/maintenance' if app_maintenance | bool else '/current')) in render_nginx
+          - "'ops@example.com' in render_caddy"
+
+    - name: Contrôler les routes de l'API (/v1, /healthz, /readyz)
+      ansible.builtin.assert:
+        that:
+          - ('@api path /v1/* /healthz /readyz' in render_caddy) != (app_maintenance | bool)
+          - ('location /v1/' in render_nginx) != (app_maintenance | bool)
+          - ('location ~ ^/(healthz|readyz)$' in render_nginx) != (app_maintenance | bool)
+          - "'/api/' not in render_caddy and '/api/' not in render_nginx"
+
+    - name: Contrôler Compose
+      ansible.builtin.assert:
+        that:
+          - ('caddy' in render_compose.services) == (app_proxy_in_container | bool)
+          - ('ports' in render_compose.services.api) != (app_proxy_in_container | bool)
+          - "render_compose.services | length == (2 if app_proxy_in_container | bool else 1)"
+
+    - name: Contrôler le mode maintenance de Nginx
+      ansible.builtin.assert:
+        that:
+          - ('return 503' in render_nginx) == (app_maintenance | bool)
+          - "'acme_certificate letsencrypt' in render_nginx"
+          # Chaque bloc qui déclare des en-têtes porte aussi ceux de sécurité.
+          - >-
+            (render_nginx | regex_findall('add_header Cache-Control') | length)
+            == (render_nginx | regex_findall('add_header X-Frame-Options') | length) - 1
+
+    - name: Contrôler le service systemd
+      ansible.builtin.assert:
+        that:
+          - "'--host 127.0.0.1 --port 8000' in render_unit"
+          - "'EnvironmentFile=/srv/projecthub/api.env' in render_unit"
+          - "'uvicorn projecthub.entrypoints.web:app' in render_unit"
+
+    - name: Contrôler l'environnement de l'API (réglages PROJECTHUB_)
+      ansible.builtin.assert:
+        that:
+          - "'PROJECTHUB_ENVIRONMENT=recette' in render_env"
+          - "'PROJECTHUB_APP_BASE_URL=https://projecthub.example.com' in render_env"
+          - "'PROJECTHUB_SESSION_COOKIE_SECURE=true' in render_env"
+          - "'PROJECTHUB_EMAIL_BACKEND=resend' in render_env"

@@ -41,7 +41,7 @@ Depuis `frontend/` :
 |---|---|
 | Installer | `npm install` (ou `npm ci` en CI) |
 | Lancer | `npm run dev` (relaie `/v1` vers l'API locale) |
-| Tests | `npm test` |
+| Tests | `npm test` ; bout en bout : `npm run test:e2e` (voir `frontend/README.md`) |
 | Lint, typage, format | `npm run lint`, `npm run typecheck`, `npm run format` |
 | Types de l'API | `npm run api:generate` après tout changement de route ou de schéma du backend |
 
