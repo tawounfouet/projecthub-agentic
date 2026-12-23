@@ -6,10 +6,17 @@ from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
+from projecthub.identity.application.recovery import (
+    confirm_magic_link,
+    confirm_password_reset,
+    request_magic_link,
+    request_password_reset,
+)
 from projecthub.identity.application.sessions import (
+    LoginResult,
     ProfileChanges,
     login,
     logout,
@@ -155,12 +162,16 @@ async def login_route(
         raise
     await uow.commit()
     state.login_limiter.reset(key)
+    return _start_session(response, result, request)
+
+
+def _start_session(response: Response, result: LoginResult, request: Request) -> LoginResponse:
     set_auth_cookies(
         response,
         session_token=result.session_token,
         csrf_token=result.csrf_token,
         max_age=int(DEFAULT_SESSION_TTL.total_seconds()),
-        secure=state.settings.effective_session_cookie_secure,
+        secure=request.app.state.settings.effective_session_cookie_secure,
     )
     return LoginResponse(user=MeResponse.of(result.user), csrf_token=result.csrf_token)
 
@@ -213,3 +224,112 @@ async def patch_me(
     )
     await uow.commit()
     return MeResponse.of(updated)
+
+
+# Lien magique et réinitialisation du mot de passe (issue #6)
+
+
+class EmailBody(BaseModel):
+    email: str = Field(max_length=320)
+
+
+class TokenBody(BaseModel):
+    token: str = Field(max_length=256)
+
+
+class PasswordResetConfirmBody(BaseModel):
+    token: str = Field(max_length=256)
+    password: str = Field(max_length=256)
+
+
+SENT_IF_ACCOUNT = "Si un compte correspond à cette adresse, un e-mail vient d'y être envoyé."
+
+
+def _limit_email_requests(request: Request, purpose: str, email: str) -> None:
+    """Au plus quelques e-mails par adresse et par usage, pour qu'on ne puisse pas s'en servir
+    pour inonder une boîte. Toutes les demandes comptent, que le compte existe ou non."""
+    limiter = request.app.state.email_request_limiter
+    key = f"{purpose}|{email.strip().casefold()}"
+    limiter.check(key)
+    limiter.record_failure(key)
+
+
+async def _send_later(request: Request, message) -> None:
+    try:
+        await request.app.state.email_sender.send(message)
+    except Exception:
+        logger.exception("Échec de l'envoi d'un e-mail")
+
+
+@router.post("/magic-link", status_code=202, response_model=StatusResponse)
+async def magic_link(
+    body: EmailBody, request: Request, uow: Uow, background: BackgroundTasks
+) -> StatusResponse:
+    _limit_email_requests(request, "magic_link", body.email)
+    message = await request_magic_link(
+        body.email,
+        users=SqlUserRepository(uow.session),
+        tokens=SqlOneTimeTokenRepository(uow.session),
+        clock=request.app.state.clock,
+        app_base_url=request.app.state.settings.app_base_url,
+    )
+    await uow.commit()
+    if message is not None:
+        # Envoi après la réponse : le temps de réponse ne dit pas si le compte existe.
+        background.add_task(_send_later, request, message)
+    return StatusResponse(status="email_sent_if_account", detail=SENT_IF_ACCOUNT)
+
+
+@router.post("/magic-link/confirm", response_model=LoginResponse)
+async def magic_link_confirm(
+    body: TokenBody, request: Request, response: Response, uow: Uow
+) -> LoginResponse:
+    result = await confirm_magic_link(
+        body.token,
+        users=SqlUserRepository(uow.session),
+        tokens=SqlOneTimeTokenRepository(uow.session),
+        sessions=SqlSessionRepository(uow.session),
+        clock=request.app.state.clock,
+        ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+    await uow.commit()
+    return _start_session(response, result, request)
+
+
+@router.post("/password-reset", status_code=202, response_model=StatusResponse)
+async def password_reset(
+    body: EmailBody, request: Request, uow: Uow, background: BackgroundTasks
+) -> StatusResponse:
+    _limit_email_requests(request, "reset_password", body.email)
+    message = await request_password_reset(
+        body.email,
+        users=SqlUserRepository(uow.session),
+        tokens=SqlOneTimeTokenRepository(uow.session),
+        clock=request.app.state.clock,
+        app_base_url=request.app.state.settings.app_base_url,
+    )
+    await uow.commit()
+    if message is not None:
+        background.add_task(_send_later, request, message)
+    return StatusResponse(status="email_sent_if_account", detail=SENT_IF_ACCOUNT)
+
+
+@router.post("/password-reset/confirm", response_model=StatusResponse)
+async def password_reset_confirm(
+    body: PasswordResetConfirmBody, request: Request, uow: Uow
+) -> StatusResponse:
+    await confirm_password_reset(
+        body.token,
+        body.password,
+        users=SqlUserRepository(uow.session),
+        tokens=SqlOneTimeTokenRepository(uow.session),
+        sessions=SqlSessionRepository(uow.session),
+        hasher=password_hasher(),
+        clock=request.app.state.clock,
+    )
+    await uow.commit()
+    return StatusResponse(
+        status="password_changed",
+        detail="Mot de passe modifié. Toutes vos sessions ont été fermées : reconnectez-vous.",
+    )

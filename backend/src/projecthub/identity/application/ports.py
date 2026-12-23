@@ -1,5 +1,6 @@
 """Ports du module identity : ce dont les cas d'usage ont besoin, sans dire comment."""
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -26,6 +27,10 @@ class UserRepository(Protocol):
 
 class SessionRepository(Protocol):
     async def add(self, session: Session) -> None: ...
+    async def revoke_all_for_user(self, user_id: UUID, at: datetime) -> int:
+        """Révoque toutes les sessions encore ouvertes d'un utilisateur ; renvoie leur nombre."""
+        ...
+
     async def get_by_token_hash(self, token_hash: str) -> Session | None: ...
     async def save(self, session: Session) -> None: ...
 

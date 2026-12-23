@@ -114,9 +114,10 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 | `POST` | `/v1/auth/verify-email` | Valide un jeton de vérification |
 | `POST` | `/v1/auth/login` | Connexion ; pose le cookie de session `ph_session` (`HttpOnly`, `SameSite=Lax`, `Secure` hors dev) et renvoie le jeton CSRF (aussi dans le cookie lisible `ph_csrf`) ; 5 échecs en 15 minutes par adresse et par client : `429` |
 | `POST` | `/v1/auth/logout` | Révoque la session courante |
-| `POST` | `/v1/auth/magic-link` | Envoie un lien de connexion |
-| `POST` | `/v1/auth/password-reset` | Demande de réinitialisation |
-| `POST` | `/v1/auth/password-reset/confirm` | Nouveau mot de passe avec le jeton |
+| `POST` | `/v1/auth/magic-link` | Envoie un lien de connexion (comptes vérifiés seulement) ; répond toujours `202` ; au plus 3 demandes en 15 minutes par adresse |
+| `POST` | `/v1/auth/magic-link/confirm` | Consomme le lien (15 minutes, usage unique) et ouvre une session, comme `/login` |
+| `POST` | `/v1/auth/password-reset` | Demande de réinitialisation ; répond toujours `202` ; au plus 3 demandes en 15 minutes par adresse |
+| `POST` | `/v1/auth/password-reset/confirm` | Nouveau mot de passe avec le jeton (1 heure, usage unique) ; ferme toutes les sessions et vaut vérification de l'adresse |
 | `GET` | `/v1/me` | Utilisateur courant et ses espaces |
 | `PATCH` | `/v1/me` | Nom, langue, fuseau horaire ; exception à la règle `If-Match` : le profil n'a pas de numéro de version, chacun ne modifie que le sien |
 
