@@ -466,6 +466,7 @@ Toutes les erreurs suivent le format `application/problem+json` (RFC 9457), avec
 | `idempotency_conflict` | 409 | Même `Idempotency-Key` avec un corps différent | N0 |
 | `last_owner` | 409 | Retrait ou rétrogradation du dernier propriétaire | N0 |
 | `rate_limited` | 429 | Limite de débit dépassée | N0 |
+| `database_unavailable` | 503 | Base de données injoignable (sonde `/readyz`, erreurs de connexion) | N0 |
 | `key_already_used` | 409 | Clé de projet déjà prise, y compris comme alias | N1 |
 | `project_archived` | 409 | Modification d'un projet archivé | N1 |
 | `invalid_transition` | 409 | Transition non déclarée dans le workflow | N2 |

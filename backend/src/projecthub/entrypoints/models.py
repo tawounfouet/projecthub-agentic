@@ -1,0 +1,13 @@
+"""Registre des modèles SQLAlchemy de tous les modules, pour Alembic.
+
+Chaque module ajoute ici l'import de ses modèles quand il en a, par exemple :
+
+    import projecthub.identity.infrastructure.models  # noqa: F401
+
+Ce fichier vit dans `entrypoints` parce que le noyau partagé n'a pas le droit d'importer les
+modules métier (ADR-001).
+"""
+
+from projecthub.shared.db import Base
+
+metadata = Base.metadata

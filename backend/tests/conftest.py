@@ -15,4 +15,7 @@ def app():
 
 @pytest.fixture
 def client(app):
-    return TestClient(app, raise_server_exceptions=False)
+    # Le bloc `with` exécute le cycle de vie de l'application (création du moteur de base).
+    # Le moteur ne se connecte qu'à la première requête : ces tests n'exigent pas PostgreSQL.
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        yield test_client

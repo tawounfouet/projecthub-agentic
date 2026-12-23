@@ -72,3 +72,9 @@ class RateLimitedError(ProjectHubError):
     code = "rate_limited"
     status = 429
     title = "Trop de requêtes"
+
+
+class DatabaseUnavailableError(ProjectHubError):
+    code = "database_unavailable"
+    status = 503
+    title = "Base de données indisponible"

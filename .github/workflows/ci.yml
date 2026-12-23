@@ -19,6 +19,24 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: projecthub
+          POSTGRES_PASSWORD: projecthub
+          POSTGRES_DB: projecthub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U projecthub -d projecthub"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PROJECTHUB_ENVIRONMENT: test
+      PROJECTHUB_DATABASE_URL: postgresql+psycopg://projecthub:projecthub@localhost:5432/projecthub
+      PROJECTHUB_REQUIRE_DB: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -40,5 +58,11 @@ jobs:
       - name: Règles d'architecture
         run: uv run lint-imports
 
-      - name: Tests
+      - name: Migrations (montée, descente, remontée)
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+
+      - name: Tests (unitaires, API et intégration)
         run: uv run pytest
