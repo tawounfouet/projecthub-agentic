@@ -52,6 +52,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.login_limiter = FailureLimiter(
         max_failures=5, window=timedelta(minutes=15), clock=_StateClock(app)
     )
+    app.state.email_request_limiter = FailureLimiter(
+        max_failures=3, window=timedelta(minutes=15), clock=_StateClock(app)
+    )
 
     app.middleware("http")(request_id_middleware)
     install_problem_handlers(app)

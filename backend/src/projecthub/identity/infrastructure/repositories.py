@@ -1,8 +1,9 @@
 """Dépôts SQLAlchemy du module identity : traduction entre lignes et entités du domaine."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from projecthub.identity.domain.email import EmailAddress
@@ -101,6 +102,14 @@ class SqlSessionRepository:
     async def add(self, session: Session) -> None:
         self._session.add(SessionRow(**_session_values(session)))
         await self._session.flush()
+
+    async def revoke_all_for_user(self, user_id: UUID, at: datetime) -> int:
+        result = await self._session.execute(
+            update(SessionRow)
+            .where(SessionRow.user_id == user_id, SessionRow.revoked_at.is_(None))
+            .values(revoked_at=at)
+        )
+        return result.rowcount or 0
 
     async def get_by_token_hash(self, token_hash: str) -> Session | None:
         row = await self._session.scalar(

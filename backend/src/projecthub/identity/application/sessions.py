@@ -64,6 +64,21 @@ async def login(
     if not user.is_active or not user.is_email_verified:
         raise InvalidCredentialsError()
 
+    return await open_session(
+        user, users=users, sessions=sessions, clock=clock, ip=ip, user_agent=user_agent
+    )
+
+
+async def open_session(
+    user: User,
+    *,
+    users: UserRepository,
+    sessions: SessionRepository,
+    clock: Clock,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> LoginResult:
+    """Ouvre une session pour un utilisateur déjà authentifié (mot de passe ou lien magique)."""
     session_token = issue_token()
     csrf_token = issue_token()
     session = Session.open(
