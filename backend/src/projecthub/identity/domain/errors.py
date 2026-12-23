@@ -11,6 +11,10 @@ class InvalidDisplayNameError(ValidationFailedError):
     title = "Nom invalide"
 
 
+class WeakPasswordError(ValidationFailedError):
+    title = "Mot de passe trop faible"
+
+
 class InvalidTokenError(ProjectHubError):
     """Jeton inconnu, expiré ou déjà utilisé.
 

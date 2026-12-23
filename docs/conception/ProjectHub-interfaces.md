@@ -110,7 +110,7 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| `POST` | `/v1/auth/signup` | Inscription (e-mail, nom, mot de passe) ; envoie l'e-mail de vérification |
+| `POST` | `/v1/auth/signup` | Inscription (e-mail, nom, mot de passe) ; répond toujours `202`, que l'adresse soit libre ou non (pas d'énumération) ; envoie un lien de vérification, ou un e-mail « compte existant ». Le mot de passe n'est appliqué qu'à la vérification du lien |
 | `POST` | `/v1/auth/verify-email` | Valide un jeton de vérification |
 | `POST` | `/v1/auth/login` | Connexion ; pose le cookie de session |
 | `POST` | `/v1/auth/logout` | Révoque la session courante |

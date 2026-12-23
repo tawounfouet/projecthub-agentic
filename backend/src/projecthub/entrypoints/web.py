@@ -6,8 +6,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from projecthub import __version__
+from projecthub.identity.interface import routes as identity_routes
 from projecthub.settings import Settings, get_settings
+from projecthub.shared.clock import SystemClock
 from projecthub.shared.db import create_engine, create_session_factory
+from projecthub.shared.email import build_email_sender
 from projecthub.shared.http import health
 from projecthub.shared.http.problem import install_problem_handlers
 from projecthub.shared.http.request_id import request_id_middleware
@@ -30,11 +33,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description="API REST de ProjectHub. Contrats : docs/conception/ProjectHub-interfaces.md",
         lifespan=lifespan,
     )
+    # Dépendances partagées, remplaçables dans les tests (horloge figée, e-mails en mémoire).
+    app.state.settings = settings
+    app.state.clock = SystemClock()
+    app.state.email_sender = build_email_sender(settings)
+
     app.middleware("http")(request_id_middleware)
     install_problem_handlers(app)
 
     app.include_router(health.router)
-    # Les routeurs des modules (/v1/auth, /v1/me, /v1/workspaces...) sont ajoutés ici au fil de N0.
+    app.include_router(identity_routes.router)
+    # Les autres routeurs (/v1/me, /v1/workspaces...) sont ajoutés ici au fil de N0.
 
     return app
 

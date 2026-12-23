@@ -119,6 +119,7 @@ def _token_from_row(row: OneTimeTokenRow) -> OneTimeToken:
         token_hash=row.token_hash,
         expires_at=row.expires_at,
         used_at=row.used_at,
+        pending_password_hash=row.pending_password_hash,
     )
 
 
@@ -130,6 +131,7 @@ def _token_values(token: OneTimeToken) -> dict:
         "token_hash": token.token_hash,
         "expires_at": token.expires_at,
         "used_at": token.used_at,
+        "pending_password_hash": token.pending_password_hash,
     }
 
 
