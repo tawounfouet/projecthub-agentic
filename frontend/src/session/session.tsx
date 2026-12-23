@@ -85,7 +85,8 @@ export function useCurrentUser(): Me {
   return me.data;
 }
 
-export function useLogout() {
+/** Déconnexion, puis retour à la connexion (`next` : page où revenir après la reconnexion). */
+export function useLogout(next?: string) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   return useMutation({
@@ -93,7 +94,7 @@ export function useLogout() {
     onSettled: () => {
       queryClient.clear();
       queryClient.setQueryData(ME_KEY, null);
-      navigate("/login", { replace: true });
+      navigate(next ? `/login?next=${encodeURIComponent(next)}` : "/login", { replace: true });
     },
   });
 }
