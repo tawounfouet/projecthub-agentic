@@ -72,6 +72,10 @@ class User:
             self.email_verified_at = clock.now()
             self.updated_at = self.email_verified_at
 
+    def set_password_hash(self, password_hash: str, clock: Clock) -> None:
+        self.password_hash = password_hash
+        self.updated_at = clock.now()
+
     def rename(self, display_name: str, clock: Clock) -> None:
         self.display_name = _clean_display_name(display_name)
         self.updated_at = clock.now()

@@ -6,9 +6,11 @@ Lus depuis l'environnement (préfixe PROJECTHUB_) ou un fichier .env.
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["dev", "preview", "recette", "production", "test"]
+EmailBackend = Literal["console", "memory", "resend"]
 
 
 class Settings(BaseSettings):
@@ -27,6 +29,21 @@ class Settings(BaseSettings):
     """Base des tests d'intégration ; par défaut, la base principale suffixée par _test."""
     require_db: bool = False
     """En CI : les tests d'intégration échouent au lieu d'être ignorés si PostgreSQL manque."""
+
+    app_base_url: str = "http://localhost:5173"
+    """Adresse du frontend, pour les liens envoyés par e-mail (vérification, invitation...)."""
+    email_from: str = "ProjectHub <no-reply@projecthub.invalid>"
+    email_backend: EmailBackend | None = None
+    """Par défaut : resend si une clé est fournie, memory en test, console sinon."""
+    resend_api_key: SecretStr | None = None
+
+    @property
+    def effective_email_backend(self) -> EmailBackend:
+        if self.email_backend is not None:
+            return self.email_backend
+        if self.resend_api_key is not None:
+            return "resend"
+        return "memory" if self.environment == "test" else "console"
 
 
 @lru_cache

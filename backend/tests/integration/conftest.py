@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
@@ -81,3 +82,29 @@ async def db_session(database_url: str) -> AsyncIterator[AsyncSession]:
             await session.close()
             await transaction.rollback()
     await engine.dispose()
+
+
+@pytest.fixture
+def api(database_url: str) -> Iterator[TestClient]:
+    """Client HTTP sur une application reliée à la base de test, avec horloge figée et
+    e-mails en mémoire. Ces tests committent vraiment : les tables sont vidées après chaque test."""
+    from datetime import UTC, datetime
+
+    from projecthub.entrypoints.web import create_app
+    from projecthub.shared.clock import FixedClock
+
+    settings = Settings(
+        database_url=database_url, environment="test", app_base_url="https://app.test"
+    )
+    app = create_app(settings)
+    app.state.clock = FixedClock(datetime(2027, 1, 12, 9, 0, tzinfo=UTC))
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            yield client
+    finally:
+        engine = create_engine(database_url, poolclass=NullPool)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text('TRUNCATE identity."user", shared.idempotency_key CASCADE'))
+        finally:
+            engine.dispose()

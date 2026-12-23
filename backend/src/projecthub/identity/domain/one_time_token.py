@@ -31,6 +31,9 @@ class OneTimeToken:
     token_hash: str
     expires_at: datetime
     used_at: datetime | None
+    pending_password_hash: str | None = None
+    """Inscription : le mot de passe choisi avec ce lien, appliqué seulement à sa
+    vérification. Empêche qu'un tiers fixe le mot de passe d'une adresse qu'il ne possède pas."""
 
     @classmethod
     def issue(
@@ -41,6 +44,7 @@ class OneTimeToken:
         token_hash: str,
         clock: Clock,
         ttl: timedelta | None = None,
+        pending_password_hash: str | None = None,
     ) -> "OneTimeToken":
         return cls(
             id=new_id(),
@@ -49,6 +53,7 @@ class OneTimeToken:
             token_hash=token_hash,
             expires_at=clock.now() + (ttl or DEFAULT_TTL[purpose]),
             used_at=None,
+            pending_password_hash=pending_password_hash,
         )
 
     def consume(self, purpose: TokenPurpose, clock: Clock) -> None:
