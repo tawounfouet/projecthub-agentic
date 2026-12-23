@@ -11,7 +11,7 @@ C'est aussi un projet d'apprentissage, construit niveau par niveau avec la méth
 | Étape | État |
 |---|---|
 | Conception (vision, traçabilité, feuille de route, architecture, modélisation, interfaces, écrans) | Terminée |
-| **N0 - Socle** | **En cours** : squelette du backend, conventions, CI |
+| **N0 - Socle** | **En cours** : backend des comptes, espaces et invitations terminé ; frontend commencé (connexion et inscription) |
 | N1 à N9 | À venir (voir la feuille de route) |
 
 ## Documentation
@@ -68,11 +68,30 @@ Puis `http://localhost:8000/healthz` (le processus répond), `http://localhost:8
 
 Pour qu'une base absente fasse échouer les tests au lieu de les ignorer, comme en CI : `PROJECTHUB_REQUIRE_DB=1 uv run pytest`.
 
+## Démarrer (frontend)
+
+Prérequis : Node 22 (ou plus récent). L'API doit tourner sur `http://localhost:8000` (voir ci-dessus).
+
+```bash
+cd frontend
+npm install
+npm run dev                               # http://localhost:5173, /v1 relayé vers l'API
+```
+
+En développement, les e-mails (lien de confirmation, lien magique, réinitialisation) ne partent pas : ils s'affichent dans la console de l'API, liens compris.
+
+| Action | Commande |
+|---|---|
+| Tests | `npm test` |
+| Lint, typage, format | `npm run lint`, `npm run typecheck`, `npm run format:check` |
+| Build | `npm run build` |
+| Types de l'API | `npm run api:generate` : exporte le contrat OpenAPI du backend et régénère `src/api/schema.d.ts` (la CI vérifie qu'ils sont à jour) |
+
 ## Organisation du dépôt
 
 ```
 backend/      API FastAPI : monolithe modulaire, un module par domaine (identity, workspace, ...)
-frontend/     Interface React (à venir dans N0)
+frontend/     Interface React : Vite, TypeScript, Tailwind, shadcn/ui (repris de LearnHub)
 infra/        Terraform et Ansible (à venir, repris de LearnHub)
 docs/         Conception, ADR, conventions
 ```

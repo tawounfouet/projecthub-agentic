@@ -69,3 +69,53 @@ jobs:
 
       - name: Tests (unitaires, API et intégration)
         run: uv run pytest
+
+  frontend:
+    name: Frontend (lint, typage, tests, build, contrat d'API)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Installer uv (export du contrat OpenAPI)
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Contrat d'API à jour (openapi.json et types générés)
+        env:
+          PROJECTHUB_ENVIRONMENT: test
+        run: |
+          npm run api:generate
+          git diff --exit-code -- src/api || {
+            echo "Le contrat OpenAPI a changé : lancer 'npm run api:generate' dans frontend/ et committer."
+            exit 1
+          }
+
+      - name: Format
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typage
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
