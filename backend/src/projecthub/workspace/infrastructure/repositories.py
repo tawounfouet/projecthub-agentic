@@ -1,0 +1,185 @@
+"""Dépôts SQLAlchemy du module workspace."""
+
+from uuid import UUID
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from projecthub.shared.tenancy import SKIP_OPTION
+from projecthub.workspace.domain.invitation import Invitation
+from projecthub.workspace.domain.role import Role
+from projecthub.workspace.domain.workspace import Membership, Workspace
+from projecthub.workspace.infrastructure.models import InvitationRow, MembershipRow, WorkspaceRow
+
+# Requêtes qui doivent pouvoir s'exécuter avant que l'espace courant soit connu : résoudre
+# l'appartenance d'un utilisateur, lister ses espaces, trouver une invitation par son jeton.
+# Elles filtrent elles-mêmes, explicitement (ADR-002).
+CROSS_WORKSPACE = {SKIP_OPTION: True}
+
+
+def _workspace_values(w: Workspace) -> dict:
+    return {
+        "id": w.id,
+        "name": w.name,
+        "slug": w.slug,
+        "created_by": w.created_by,
+        "created_at": w.created_at,
+        "updated_at": w.updated_at,
+    }
+
+
+def _workspace(row: WorkspaceRow) -> Workspace:
+    return Workspace(
+        id=row.id,
+        name=row.name,
+        slug=row.slug,
+        created_by=row.created_by,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+class SqlWorkspaceRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, workspace: Workspace) -> None:
+        self._session.add(WorkspaceRow(**_workspace_values(workspace)))
+        await self._session.flush()
+
+    async def get(self, workspace_id: UUID) -> Workspace | None:
+        row = await self._session.get(WorkspaceRow, workspace_id)
+        return _workspace(row) if row else None
+
+    async def get_by_slug(self, slug: str) -> Workspace | None:
+        row = await self._session.scalar(select(WorkspaceRow).where(WorkspaceRow.slug == slug))
+        return _workspace(row) if row else None
+
+    async def save(self, workspace: Workspace) -> None:
+        await self._session.merge(WorkspaceRow(**_workspace_values(workspace)))
+        await self._session.flush()
+
+
+def _membership(row: MembershipRow) -> Membership:
+    return Membership(
+        id=row.id,
+        workspace_id=row.workspace_id,
+        user_id=row.user_id,
+        role=Role(row.role),
+        joined_at=row.joined_at,
+    )
+
+
+def _membership_values(m: Membership) -> dict:
+    return {
+        "id": m.id,
+        "workspace_id": m.workspace_id,
+        "user_id": m.user_id,
+        "role": m.role.value,
+        "joined_at": m.joined_at,
+    }
+
+
+class SqlMembershipRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, membership: Membership) -> None:
+        self._session.add(MembershipRow(**_membership_values(membership)))
+        await self._session.flush()
+
+    async def get(self, workspace_id: UUID, user_id: UUID) -> Membership | None:
+        row = await self._session.scalar(
+            select(MembershipRow)
+            .where(MembershipRow.workspace_id == workspace_id, MembershipRow.user_id == user_id)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+        return _membership(row) if row else None
+
+    async def list_for_workspace(
+        self, workspace_id: UUID, *, lock: bool = False
+    ) -> list[Membership]:
+        statement = (
+            select(MembershipRow)
+            .where(MembershipRow.workspace_id == workspace_id)
+            .order_by(MembershipRow.joined_at)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+        if lock:
+            statement = statement.with_for_update()
+        return [_membership(row) for row in await self._session.scalars(statement)]
+
+    async def list_for_user(self, user_id: UUID) -> list[Membership]:
+        rows = await self._session.scalars(
+            select(MembershipRow)
+            .where(MembershipRow.user_id == user_id)
+            .order_by(MembershipRow.joined_at)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+        return [_membership(row) for row in rows]
+
+    async def save(self, membership: Membership) -> None:
+        await self._session.merge(MembershipRow(**_membership_values(membership)))
+        await self._session.flush()
+
+    async def remove(self, membership: Membership) -> None:
+        await self._session.execute(
+            delete(MembershipRow)
+            .where(MembershipRow.id == membership.id)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+
+
+def _invitation(row: InvitationRow) -> Invitation:
+    return Invitation(
+        id=row.id,
+        workspace_id=row.workspace_id,
+        email=row.email,
+        role=Role(row.role),
+        invited_by=row.invited_by,
+        token_hash=row.token_hash,
+        created_at=row.created_at,
+        expires_at=row.expires_at,
+        accepted_at=row.accepted_at,
+        revoked_at=row.revoked_at,
+    )
+
+
+def _invitation_values(i: Invitation) -> dict:
+    return {
+        "id": i.id,
+        "workspace_id": i.workspace_id,
+        "email": i.email,
+        "role": i.role.value,
+        "invited_by": i.invited_by,
+        "token_hash": i.token_hash,
+        "created_at": i.created_at,
+        "expires_at": i.expires_at,
+        "accepted_at": i.accepted_at,
+        "revoked_at": i.revoked_at,
+    }
+
+
+class SqlInvitationRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, invitation: Invitation) -> None:
+        self._session.add(InvitationRow(**_invitation_values(invitation)))
+        await self._session.flush()
+
+    async def get(self, invitation_id: UUID) -> Invitation | None:
+        row = await self._session.get(InvitationRow, invitation_id)
+        return _invitation(row) if row else None
+
+    async def get_by_token_hash(self, token_hash: str) -> Invitation | None:
+        row = await self._session.scalar(
+            select(InvitationRow)
+            .where(InvitationRow.token_hash == token_hash)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+        return _invitation(row) if row else None
+
+    async def save(self, invitation: Invitation) -> None:
+        await self._session.merge(InvitationRow(**_invitation_values(invitation)))
+        await self._session.flush()

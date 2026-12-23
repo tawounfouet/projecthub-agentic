@@ -698,6 +698,8 @@ CREATE CONSTRAINT TRIGGER membership_keeps_owner
 
 Le cas d'usage verrouille d'abord les appartenances de l'espace (`SELECT ... FOR UPDATE`), pour que deux retraits simultanés ne passent pas chacun de leur côté.
 
+**Implémentation (migration 0006)** : la fonction verrouille en plus la ligne de l'espace (`SELECT ... FOR UPDATE`) avant de compter les propriétaires. Les contrôles concurrents sur un même espace s'exécutent donc l'un après l'autre, même si un cas d'usage oublie le verrou. Un second trigger, sur l'insertion d'un espace, impose qu'il ait un propriétaire dès sa création. L'erreur levée a le code SQL `check_violation` (contrainte `ck_workspace_has_owner`).
+
 ### 11.2 Numérotation sans doublon ni trou
 
 ```sql

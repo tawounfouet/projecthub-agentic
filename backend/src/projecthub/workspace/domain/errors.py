@@ -1,0 +1,27 @@
+"""Erreurs du domaine workspace."""
+
+from projecthub.shared.errors import ConflictError, ValidationFailedError
+
+
+class InvalidWorkspaceNameError(ValidationFailedError):
+    title = "Nom d'espace invalide"
+
+
+class InvalidSlugError(ValidationFailedError):
+    title = "Identifiant d'espace invalide"
+
+
+class InvalidInvitationError(ValidationFailedError):
+    title = "Invitation invalide"
+
+
+class LastOwnerError(ConflictError):
+    code = "last_owner"
+    title = "Un espace doit garder au moins un propriétaire"
+
+
+class InvitationUnavailableError(ConflictError):
+    """Invitation expirée, révoquée ou déjà acceptée."""
+
+    code = "invitation_unavailable"
+    title = "Cette invitation n'est plus valable"
