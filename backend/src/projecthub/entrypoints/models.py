@@ -8,6 +8,7 @@ Ce fichier vit dans `entrypoints` parce que le noyau partagé n'a pas le droit d
 modules métier (ADR-001).
 """
 
+import projecthub.identity.infrastructure.models  # noqa: F401
 from projecthub.shared.db import Base
 
 metadata = Base.metadata

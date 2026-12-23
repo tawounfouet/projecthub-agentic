@@ -64,5 +64,8 @@ jobs:
           uv run alembic downgrade base
           uv run alembic upgrade head
 
+      - name: Modèles et migrations alignés
+        run: uv run alembic check
+
       - name: Tests (unitaires, API et intégration)
         run: uv run pytest
