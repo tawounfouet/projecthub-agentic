@@ -75,7 +75,9 @@ async def test_session_is_found_by_token_hash_and_only_the_hash_is_stored(db_ses
     user = new_user()
     await users.add(user)
     issued = issue_token()
-    session = Session.open(user_id=user.id, token_hash=issued.hash, clock=CLOCK)
+    session = Session.open(
+        user_id=user.id, token_hash=issued.hash, csrf_token_hash="c" * 64, clock=CLOCK
+    )
     await sessions.add(session)
 
     assert await sessions.get_by_token_hash(issued.hash) == session

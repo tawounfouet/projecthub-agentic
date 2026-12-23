@@ -15,6 +15,7 @@ class Session:
     id: UUID
     user_id: UUID
     token_hash: str
+    csrf_token_hash: str
     created_at: datetime
     expires_at: datetime
     revoked_at: datetime | None
@@ -27,6 +28,7 @@ class Session:
         *,
         user_id: UUID,
         token_hash: str,
+        csrf_token_hash: str,
         clock: Clock,
         ttl: timedelta = DEFAULT_SESSION_TTL,
         ip: str | None = None,
@@ -37,6 +39,7 @@ class Session:
             id=new_id(),
             user_id=user_id,
             token_hash=token_hash,
+            csrf_token_hash=csrf_token_hash,
             created_at=now,
             expires_at=now + ttl,
             revoked_at=None,

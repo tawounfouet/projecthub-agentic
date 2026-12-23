@@ -37,6 +37,15 @@ class Settings(BaseSettings):
     """Par défaut : resend si une clé est fournie, memory en test, console sinon."""
     resend_api_key: SecretStr | None = None
 
+    session_cookie_secure: bool | None = None
+    """Cookie de session réservé à HTTPS. Par défaut : vrai partout sauf en dev et en test."""
+
+    @property
+    def effective_session_cookie_secure(self) -> bool:
+        if self.session_cookie_secure is not None:
+            return self.session_cookie_secure
+        return self.environment not in ("dev", "test")
+
     @property
     def effective_email_backend(self) -> EmailBackend:
         if self.email_backend is not None:

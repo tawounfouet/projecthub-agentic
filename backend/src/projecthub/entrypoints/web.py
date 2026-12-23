@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 
 from fastapi import FastAPI
 
@@ -14,6 +15,17 @@ from projecthub.shared.email import build_email_sender
 from projecthub.shared.http import health
 from projecthub.shared.http.problem import install_problem_handlers
 from projecthub.shared.http.request_id import request_id_middleware
+from projecthub.shared.ratelimit import FailureLimiter
+
+
+class _StateClock:
+    """Lit toujours `app.state.clock` : les tests peuvent le remplacer après la création."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self._app = app
+
+    def now(self) -> datetime:
+        return self._app.state.clock.now()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -37,13 +49,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.clock = SystemClock()
     app.state.email_sender = build_email_sender(settings)
+    app.state.login_limiter = FailureLimiter(
+        max_failures=5, window=timedelta(minutes=15), clock=_StateClock(app)
+    )
 
     app.middleware("http")(request_id_middleware)
     install_problem_handlers(app)
 
     app.include_router(health.router)
     app.include_router(identity_routes.router)
-    # Les autres routeurs (/v1/me, /v1/workspaces...) sont ajoutés ici au fil de N0.
+    app.include_router(identity_routes.me_router)
+    # Les autres routeurs (/v1/workspaces...) sont ajoutés ici au fil de N0.
 
     return app
 

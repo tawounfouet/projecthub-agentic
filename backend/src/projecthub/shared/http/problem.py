@@ -50,7 +50,7 @@ def problem_response(
 
 async def _handle_projecthub_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ProjectHubError)
-    return problem_response(
+    response = problem_response(
         request,
         status=exc.status,
         code=exc.code,
@@ -58,6 +58,9 @@ async def _handle_projecthub_error(request: Request, exc: Exception) -> JSONResp
         detail=exc.detail,
         extra=exc.extra,
     )
+    if "retry_after" in exc.extra:
+        response.headers["Retry-After"] = str(exc.extra["retry_after"])
+    return response
 
 
 async def _handle_validation_error(request: Request, exc: Exception) -> JSONResponse:
