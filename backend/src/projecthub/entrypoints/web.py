@@ -56,6 +56,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.email_request_limiter = FailureLimiter(
         max_failures=3, window=timedelta(minutes=15), clock=_StateClock(app)
     )
+    # Invitations envoyées par espace : un espace ne sert pas à inonder des boîtes inconnues.
+    app.state.invitation_limiter = FailureLimiter(
+        max_failures=50, window=timedelta(hours=1), clock=_StateClock(app)
+    )
 
     app.middleware("http")(request_id_middleware)
     install_problem_handlers(app)
@@ -64,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(identity_routes.router)
     app.include_router(identity_routes.me_router)
     app.include_router(workspace_routes.router)
+    app.include_router(workspace_routes.invitations_router)
 
     return app
 

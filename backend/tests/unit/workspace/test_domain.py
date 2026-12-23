@@ -160,3 +160,21 @@ def test_changing_a_role_bumps_the_membership_version(clock):
     assert membership.version == 1
     membership.change_role(Role.ADMIN)
     assert (membership.role, membership.version) == (Role.ADMIN, 2)
+
+
+# Invitations : adresse et expiration
+
+
+def test_an_invitation_is_only_for_its_address(clock):
+    inv = invitation(clock, email="Grace@Exemple.fr")
+    assert inv.addressed_to("grace@exemple.fr ")
+    assert not inv.addressed_to("autre@exemple.fr")
+
+
+def test_an_expired_invitation_is_closed_when_reinviting(clock):
+    inv = invitation(clock)
+    assert not inv.close_if_expired(clock)
+    later = FixedClock(NOW + timedelta(days=8))
+    assert inv.close_if_expired(later)
+    assert inv.revoked_at is not None
+    assert not inv.close_if_expired(later)

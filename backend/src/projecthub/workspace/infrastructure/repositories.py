@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from projecthub.shared.tenancy import SKIP_OPTION
-from projecthub.workspace.domain.errors import SlugAlreadyUsedError
+from projecthub.workspace.domain.errors import InvitationPendingError, SlugAlreadyUsedError
 from projecthub.workspace.domain.invitation import Invitation
 from projecthub.workspace.domain.role import Role
 from projecthub.workspace.domain.workspace import Membership, Workspace
@@ -21,6 +21,7 @@ CROSS_WORKSPACE = {SKIP_OPTION: True}
 
 SLUG_CONSTRAINT = "uq_workspace_slug"
 OWNER_CONSTRAINT = "ck_workspace_has_owner"
+PENDING_INVITATION_INDEX = "uq_invitation_pending_email"
 
 # Position dans une liste triée par date d'arrivée : (joined_at, id de l'appartenance).
 Position = tuple[datetime, UUID]
@@ -230,20 +231,68 @@ class SqlInvitationRepository:
         self._session = session
 
     async def add(self, invitation: Invitation) -> None:
+        """Deux invitations simultanées pour la même adresse : la seconde bute ici sur l'index
+        unique partiel, avec la même erreur que si la première avait été vue avant."""
         self._session.add(InvitationRow(**_invitation_values(invitation)))
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            if _constraint_name(exc) == PENDING_INVITATION_INDEX:
+                raise InvitationPendingError(
+                    "Révoquez-la d'abord pour en envoyer une nouvelle.", email=invitation.email
+                ) from exc
+            raise
 
     async def get(self, invitation_id: UUID) -> Invitation | None:
         row = await self._session.get(InvitationRow, invitation_id)
         return _invitation(row) if row else None
 
-    async def get_by_token_hash(self, token_hash: str) -> Invitation | None:
-        row = await self._session.scalar(
+    async def get_by_token_hash(self, token_hash: str, *, lock: bool = False) -> Invitation | None:
+        """Avant d'accepter, l'espace n'est pas encore connu : recherche transverse, par le
+        jeton seul. `lock=True` empêche deux acceptations simultanées du même lien."""
+        statement = (
             select(InvitationRow)
             .where(InvitationRow.token_hash == token_hash)
             .execution_options(**CROSS_WORKSPACE)
         )
+        if lock:
+            statement = statement.with_for_update()
+        row = await self._session.scalar(statement)
         return _invitation(row) if row else None
+
+    async def open_for_email(self, email: str) -> Invitation | None:
+        """Invitation ni acceptée ni révoquée (éventuellement expirée) pour cette adresse, dans
+        l'espace courant. Verrouillée jusqu'à la fin de la transaction."""
+        row = await self._session.scalar(
+            select(InvitationRow)
+            .where(
+                InvitationRow.email == email,
+                InvitationRow.accepted_at.is_(None),
+                InvitationRow.revoked_at.is_(None),
+            )
+            .with_for_update()
+        )
+        return _invitation(row) if row else None
+
+    async def page_pending(
+        self, *, now: datetime, limit: int, after: tuple[datetime, UUID] | None = None
+    ) -> list[Invitation]:
+        """Invitations en attente de l'espace courant, des plus anciennes aux plus récentes."""
+        statement = (
+            select(InvitationRow)
+            .where(
+                InvitationRow.accepted_at.is_(None),
+                InvitationRow.revoked_at.is_(None),
+                InvitationRow.expires_at > now,
+            )
+            .order_by(InvitationRow.created_at, InvitationRow.id)
+            .limit(limit)
+        )
+        if after is not None:
+            statement = statement.where(
+                tuple_(InvitationRow.created_at, InvitationRow.id) > tuple_(*after)
+            )
+        return [_invitation(row) for row in await self._session.scalars(statement)]
 
     async def save(self, invitation: Invitation) -> None:
         await self._session.merge(InvitationRow(**_invitation_values(invitation)))

@@ -17,6 +17,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from projecthub.identity.domain.email import EmailAddress
+from projecthub.identity.domain.errors import InvalidEmailError
 from projecthub.identity.infrastructure.repositories import SqlUserRepository
 from projecthub.identity.interface.auth import CurrentSession
 
@@ -52,4 +54,24 @@ async def get_user_summaries(
     }
 
 
-__all__ = ["AuthenticatedUser", "UserSummary", "get_user_summaries", "require_user"]
+async def find_user_id_by_email(session: AsyncSession, email: str) -> UUID | None:
+    """Identifiant du compte qui porte cette adresse (casse ignorée), ou `None`.
+
+    Réservé aux contrôles internes (« déjà membre ? ») : ne jamais renvoyer le résultat tel
+    quel à un client, ce serait révéler quelles adresses ont un compte.
+    """
+    try:
+        address = EmailAddress(email)
+    except InvalidEmailError:
+        return None
+    user = await SqlUserRepository(session).get_by_email(address)
+    return user.id if user else None
+
+
+__all__ = [
+    "AuthenticatedUser",
+    "UserSummary",
+    "find_user_id_by_email",
+    "get_user_summaries",
+    "require_user",
+]
