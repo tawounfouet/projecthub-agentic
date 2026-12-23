@@ -119,3 +119,90 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  image:
+    name: Image de l'API (build et démarrage)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construire l'image
+        run: docker build --build-arg PROJECTHUB_RELEASE=${{ github.sha }} -t projecthub-api:ci backend
+
+      - name: Démarrer l'image et interroger /healthz
+        run: |
+          docker run -d --name api -p 8000:8000 -e PROJECTHUB_ENVIRONMENT=dev projecthub-api:ci
+          for i in $(seq 1 30); do
+            if body=$(curl --silent --fail http://localhost:8000/healthz); then break; fi
+            sleep 1
+          done
+          echo "$body"
+          test "$(echo "$body" | jq -r .release)" = "${{ github.sha }}" || { docker logs api; exit 1; }
+
+  e2e:
+    name: Bout en bout (démo de N0 dans Chrome)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: projecthub
+          POSTGRES_PASSWORD: projecthub
+          POSTGRES_DB: projecthub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U projecthub -d projecthub"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PROJECTHUB_DATABASE_URL: postgresql+psycopg://projecthub:projecthub@localhost:5432/projecthub
+      E2E_API_LOG: ${{ github.workspace }}/api.log
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Installer Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Démarrer l'API (migrations, e-mails en console)
+        working-directory: backend
+        env:
+          PROJECTHUB_EMAIL_BACKEND: console
+          PROJECTHUB_APP_BASE_URL: http://localhost:4173
+        run: |
+          uv sync --locked
+          uv run alembic upgrade head
+          nohup uv run uvicorn projecthub.entrypoints.web:app --port 8000 > "$E2E_API_LOG" 2>&1 &
+          for i in $(seq 1 30); do curl --silent --fail http://localhost:8000/readyz && break; sleep 1; done
+
+      - name: Installer le frontend et Chrome
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Démo de N0
+        working-directory: frontend
+        run: npm run test:e2e
+
+      - name: Rapport et journal de l'API
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            api.log
+          retention-days: 7

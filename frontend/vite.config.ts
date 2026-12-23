@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
+import csp from "../security/csp.json" with { type: "json" };
 
 // L'API est relayée sur la même origine que le front : le cookie de session (SameSite=Lax) et le
 // cookie CSRF lisible fonctionnent sans configuration CORS. Repris de LearnHub (ADR-003).
@@ -7,6 +8,17 @@ const apiProxy = {
   "/v1": { target: process.env.VITE_API_PROXY ?? "http://localhost:8000" },
   "/healthz": { target: process.env.VITE_API_PROXY ?? "http://localhost:8000" },
 };
+
+// CSP de production (security/csp.json, aussi utilisée par Caddy et Nginx), appliquée par
+// `vite preview` quand PH_PREVIEW_CSP=1 : les tests de bout en bout tournent sous la même politique
+// que la production. Les origines facultatives ({media}, {sentry}) sont retirées.
+function contentSecurityPolicy(): string {
+  return Object.entries(csp.directives)
+    .map(([name, sources]) => [name, ...sources.filter((s) => !s.startsWith("{"))].join(" "))
+    .join("; ");
+}
+const previewHeaders: Record<string, string> =
+  process.env.PH_PREVIEW_CSP === "1" ? { "Content-Security-Policy": contentSecurityPolicy() } : {};
 
 export default defineConfig({
   server: {
@@ -19,6 +31,7 @@ export default defineConfig({
     host: process.env.VITE_HOST ?? "localhost",
     port: 4173,
     proxy: apiProxy,
+    headers: previewHeaders,
   },
   plugins: [react()],
   build: {

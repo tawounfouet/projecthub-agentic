@@ -7,7 +7,7 @@ import tseslint from "typescript-eslint";
 
 // Repris de LearnHub (ADR-003).
 export default tseslint.config(
-  { ignores: ["dist", "coverage", "src/api/schema.d.ts"] },
+  { ignores: ["dist", "coverage", "playwright-report", "test-results", "src/api/schema.d.ts"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
@@ -31,6 +31,11 @@ export default tseslint.config(
         { skipStrings: true, skipTemplates: true, skipJSXText: true, skipRegExps: true },
       ],
     },
+  },
+  {
+    // Tests Playwright : `use` est la fonction des fixtures, pas un hook React.
+    files: ["e2e/**/*.ts"],
+    rules: { "react-hooks/rules-of-hooks": "off" },
   },
   {
     // Composants shadcn/ui, fournisseurs de contexte et routes : ils exportent aussi des hooks et
