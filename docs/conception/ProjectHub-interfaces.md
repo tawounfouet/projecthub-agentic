@@ -136,6 +136,8 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 | `POST` | `/invitations` | Invite par e-mail avec un rôle | `admin` |
 | `DELETE` | `/invitations/{id}` | Révoque | `admin` |
 | `POST` | `/v1/invitations/{token}/accept` | Accepte (utilisateur connecté) | |
+| `GET` | `/v1/me/invitations` | Invitations en attente reçues par l'utilisateur connecté, tous espaces confondus (écran E02) | |
+| `POST` | `/v1/me/invitations/{id}/accept` | Accepte une invitation reçue, sans le lien de l'e-mail (l'adresse du compte est confirmée) ; adressée à quelqu'un d'autre : `404` | |
 
 Invitations : valables 7 jours, une seule en attente par adresse et par espace (une invitation expirée est close quand on réinvite l'adresse) ; au plus 50 envois par heure et par espace. Le lien envoyé (`/invitations/accept?token=...` côté application) n'est accepté que par l'utilisateur connecté dont l'adresse est celle de l'invitation (`403 forbidden` sinon) ; un utilisateur déjà membre garde son rôle. Expirée, révoquée ou déjà acceptée : `409 invitation_unavailable`.
 

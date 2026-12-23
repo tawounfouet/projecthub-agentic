@@ -260,6 +260,39 @@ class SqlInvitationRepository:
         row = await self._session.scalar(statement)
         return _invitation(row) if row else None
 
+    async def get_any(self, invitation_id: UUID, *, lock: bool = False) -> Invitation | None:
+        """Par son identifiant, quel que soit l'espace : pour l'invité, qui n'en est pas encore
+        membre. L'appelant vérifie que l'invitation lui est adressée."""
+        statement = (
+            select(InvitationRow)
+            .where(InvitationRow.id == invitation_id)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+        if lock:
+            statement = statement.with_for_update()
+        row = await self._session.scalar(statement)
+        return _invitation(row) if row else None
+
+    async def pending_for_email(
+        self, email: str, *, now: datetime, limit: int = 50
+    ) -> list[tuple[Invitation, Workspace]]:
+        """Invitations en attente adressées à cette adresse, tous espaces confondus (écran E02).
+        Transverse par nature : l'invité n'est membre d'aucun de ces espaces."""
+        rows = await self._session.execute(
+            select(InvitationRow, WorkspaceRow)
+            .join(WorkspaceRow, WorkspaceRow.id == InvitationRow.workspace_id)
+            .where(
+                InvitationRow.email == email,
+                InvitationRow.accepted_at.is_(None),
+                InvitationRow.revoked_at.is_(None),
+                InvitationRow.expires_at > now,
+            )
+            .order_by(InvitationRow.created_at, InvitationRow.id)
+            .limit(limit)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+        return [(_invitation(i), _workspace(w)) for i, w in rows]
+
     async def open_for_email(self, email: str) -> Invitation | None:
         """Invitation ni acceptée ni révoquée (éventuellement expirée) pour cette adresse, dans
         l'espace courant. Verrouillée jusqu'à la fin de la transaction."""

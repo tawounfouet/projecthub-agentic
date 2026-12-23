@@ -21,7 +21,9 @@ from projecthub.shared.idempotency import IdempotencyStore
 from projecthub.shared.tenancy import bind_workspace
 from projecthub.shared.uow import UnitOfWork
 from projecthub.workspace.application.invitations import (
+    Acceptance,
     accept_invitation,
+    accept_invitation_by_id,
     invitation_email,
     invite,
     revoke_invitation,
@@ -50,6 +52,8 @@ logger = logging.getLogger("projecthub.workspace")
 
 router = APIRouter(prefix="/v1/workspaces", tags=["espaces"])
 invitations_router = APIRouter(prefix="/v1/invitations", tags=["espaces"])
+# Invitations reçues par l'utilisateur connecté (écran E02), tous espaces confondus.
+my_invitations_router = APIRouter(prefix="/v1/me/invitations", tags=["espaces"])
 
 Pagination = Annotated[PageRequest, Depends(page_request)]
 IfMatch = Annotated[str | None, Header(alias="If-Match")]
@@ -445,7 +449,68 @@ async def post_accept_invitation(
         enter_workspace=lambda workspace_id: bind_workspace(uow.session, workspace_id),
         clock=request.app.state.clock,
     )
+    return await _accepted(uow, acceptance, response)
+
+
+async def _accepted(uow: UnitOfWork, acceptance: Acceptance, response: Response) -> WorkspaceOut:
     workspace = await _workspace(uow, acceptance.invitation.workspace_id)
     await uow.commit()
     set_etag(response, workspace.version)
     return WorkspaceOut.of(workspace, acceptance.membership.role)
+
+
+class ReceivedInvitationOut(BaseModel):
+    """Invitation reçue : l'espace, le rôle proposé et qui invite."""
+
+    id: UUID
+    workspace_name: str
+    workspace_slug: str
+    role: Role
+    invited_by_name: str
+    created_at: datetime
+    expires_at: datetime
+
+
+@my_invitations_router.get("", response_model=list[ReceivedInvitationOut])
+async def list_my_invitations(
+    user: CurrentUser, uow: Uow, request: Request
+) -> list[ReceivedInvitationOut]:
+    """Invitations en attente adressées à l'adresse de l'utilisateur connecté (au plus 50)."""
+    rows = await SqlInvitationRepository(uow.session).pending_for_email(
+        user.email, now=request.app.state.clock.now()
+    )
+    inviters = await get_user_summaries(uow.session, (i.invited_by for i, _ in rows))
+    return [
+        ReceivedInvitationOut(
+            id=invitation.id,
+            workspace_name=workspace.name,
+            workspace_slug=workspace.slug,
+            role=invitation.role,
+            invited_by_name=(
+                inviters[invitation.invited_by].display_name
+                if invitation.invited_by in inviters
+                else "Un administrateur"
+            ),
+            created_at=invitation.created_at,
+            expires_at=invitation.expires_at,
+        )
+        for invitation, workspace in rows
+    ]
+
+
+@my_invitations_router.post("/{invitation_id}/accept", response_model=WorkspaceOut)
+async def post_accept_my_invitation(
+    invitation_id: UUID, request: Request, user: CurrentUser, uow: Uow, response: Response
+) -> WorkspaceOut:
+    """Accepte une invitation reçue, sans le lien de l'e-mail : le compte connecté a une adresse
+    confirmée. Une invitation adressée à quelqu'un d'autre est introuvable (404)."""
+    acceptance = await accept_invitation_by_id(
+        invitation_id,
+        user_id=user.id,
+        user_email=user.email,
+        invitations=SqlInvitationRepository(uow.session),
+        memberships=SqlMembershipRepository(uow.session),
+        enter_workspace=lambda workspace_id: bind_workspace(uow.session, workspace_id),
+        clock=request.app.state.clock,
+    )
+    return await _accepted(uow, acceptance, response)
