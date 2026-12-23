@@ -25,3 +25,8 @@ class InvitationUnavailableError(ConflictError):
 
     code = "invitation_unavailable"
     title = "Cette invitation n'est plus valable"
+
+
+class SlugAlreadyUsedError(ConflictError):
+    code = "slug_already_used"
+    title = "Cet identifiant d'espace est déjà pris"

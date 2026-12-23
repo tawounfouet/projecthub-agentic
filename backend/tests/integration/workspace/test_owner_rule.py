@@ -25,6 +25,7 @@ from projecthub.workspace.infrastructure.repositories import (
     SqlInvitationRepository,
     SqlMembershipRepository,
     SqlWorkspaceRepository,
+    is_owner_rule_violation,
 )
 
 CLOCK = FixedClock(datetime(2027, 1, 12, 9, 0, tzinfo=UTC))
@@ -147,6 +148,7 @@ async def test_concurrent_demotions_cannot_remove_every_owner(engine):
 
     failures = [r for r in results if isinstance(r, IntegrityError)]
     assert len(failures) == 1
+    assert is_owner_rule_violation(failures[0])  # traduit en 409 last_owner par l'API
     async with AsyncSession(engine) as session:
         members = await SqlMembershipRepository(session).list_for_workspace(workspace.id)
     assert [m.role for m in members].count(Role.OWNER) == 1

@@ -1,11 +1,14 @@
 """Dépôts SQLAlchemy du module workspace."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from projecthub.shared.tenancy import SKIP_OPTION
+from projecthub.workspace.domain.errors import SlugAlreadyUsedError
 from projecthub.workspace.domain.invitation import Invitation
 from projecthub.workspace.domain.role import Role
 from projecthub.workspace.domain.workspace import Membership, Workspace
@@ -16,6 +19,23 @@ from projecthub.workspace.infrastructure.models import InvitationRow, Membership
 # Elles filtrent elles-mêmes, explicitement (ADR-002).
 CROSS_WORKSPACE = {SKIP_OPTION: True}
 
+SLUG_CONSTRAINT = "uq_workspace_slug"
+OWNER_CONSTRAINT = "ck_workspace_has_owner"
+
+# Position dans une liste triée par date d'arrivée : (joined_at, id de l'appartenance).
+Position = tuple[datetime, UUID]
+
+
+def _constraint_name(exc: IntegrityError) -> str | None:
+    diag = getattr(exc.orig, "diag", None)
+    return getattr(diag, "constraint_name", None)
+
+
+def is_owner_rule_violation(exc: IntegrityError) -> bool:
+    """Le trigger de la migration 0006 a refusé le commit : l'espace n'aurait plus de
+    propriétaire."""
+    return _constraint_name(exc) == OWNER_CONSTRAINT
+
 
 def _workspace_values(w: Workspace) -> dict:
     return {
@@ -25,6 +45,7 @@ def _workspace_values(w: Workspace) -> dict:
         "created_by": w.created_by,
         "created_at": w.created_at,
         "updated_at": w.updated_at,
+        "version": w.version,
     }
 
 
@@ -36,6 +57,7 @@ def _workspace(row: WorkspaceRow) -> Workspace:
         created_by=row.created_by,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        version=row.version,
     )
 
 
@@ -44,8 +66,36 @@ class SqlWorkspaceRepository:
         self._session = session
 
     async def add(self, workspace: Workspace) -> None:
+        """Deux créations simultanées avec le même slug : la seconde échoue ici, sur l'index
+        unique, avec la même erreur que si le slug avait été vu pris avant."""
         self._session.add(WorkspaceRow(**_workspace_values(workspace)))
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            if _constraint_name(exc) == SLUG_CONSTRAINT:
+                raise SlugAlreadyUsedError(
+                    f"« {workspace.slug} » est déjà utilisé.", slug=workspace.slug
+                ) from exc
+            raise
+
+    async def list_for_user(
+        self, user_id: UUID, *, limit: int, after: Position | None = None
+    ) -> list[tuple[Workspace, Membership]]:
+        """Espaces dont l'utilisateur est membre, dans l'ordre où il les a rejoints."""
+        statement = (
+            select(WorkspaceRow, MembershipRow)
+            .join(MembershipRow, MembershipRow.workspace_id == WorkspaceRow.id)
+            .where(MembershipRow.user_id == user_id)
+            .order_by(MembershipRow.joined_at, MembershipRow.id)
+            .limit(limit)
+            .execution_options(**CROSS_WORKSPACE)
+        )
+        if after is not None:
+            statement = statement.where(
+                tuple_(MembershipRow.joined_at, MembershipRow.id) > tuple_(*after)
+            )
+        rows = await self._session.execute(statement)
+        return [(_workspace(w), _membership(m)) for w, m in rows]
 
     async def get(self, workspace_id: UUID) -> Workspace | None:
         row = await self._session.get(WorkspaceRow, workspace_id)
@@ -67,6 +117,7 @@ def _membership(row: MembershipRow) -> Membership:
         user_id=row.user_id,
         role=Role(row.role),
         joined_at=row.joined_at,
+        version=row.version,
     )
 
 
@@ -77,6 +128,7 @@ def _membership_values(m: Membership) -> dict:
         "user_id": m.user_id,
         "role": m.role.value,
         "joined_at": m.joined_at,
+        "version": m.version,
     }
 
 
@@ -107,6 +159,19 @@ class SqlMembershipRepository:
         )
         if lock:
             statement = statement.with_for_update()
+        return [_membership(row) for row in await self._session.scalars(statement)]
+
+    async def page_for_workspace(
+        self, *, limit: int, after: Position | None = None
+    ) -> list[Membership]:
+        """Membres de l'espace courant de la session (filtre automatique, ADR-002)."""
+        statement = (
+            select(MembershipRow).order_by(MembershipRow.joined_at, MembershipRow.id).limit(limit)
+        )
+        if after is not None:
+            statement = statement.where(
+                tuple_(MembershipRow.joined_at, MembershipRow.id) > tuple_(*after)
+            )
         return [_membership(row) for row in await self._session.scalars(statement)]
 
     async def list_for_user(self, user_id: UUID) -> list[Membership]:

@@ -137,6 +137,8 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 | `DELETE` | `/invitations/{id}` | Révoque | `admin` |
 | `POST` | `/v1/invitations/{token}/accept` | Accepte (utilisateur connecté) | |
 
+Un espace inconnu et un espace dont l'utilisateur n'est pas membre donnent la même réponse, `404 not_found` : l'API ne révèle pas quels espaces existent. Un membre dont le rôle est insuffisant reçoit `403 forbidden`. Le `PATCH` d'un espace ou d'un membre exige `If-Match` avec la `version` lue (champ `version` de chaque membre dans `/members`).
+
 ### 3.3 N1 - Portefeuilles et projets
 
 | Méthode | Route | Rôle |
@@ -472,6 +474,7 @@ Toutes les erreurs suivent le format `application/problem+json` (RFC 9457), avec
 | `database_unavailable` | 503 | Base de données injoignable (sonde `/readyz`, erreurs de connexion) | N0 |
 | `invalid_token` | 400 | Jeton de vérification, de lien magique ou de réinitialisation inconnu, expiré ou déjà utilisé (un seul code pour ne pas aider à deviner) | N0 |
 | `invitation_unavailable` | 409 | Invitation expirée, révoquée ou déjà acceptée | N0 |
+| `slug_already_used` | 409 | Identifiant d'espace déjà pris | N0 |
 | `key_already_used` | 409 | Clé de projet déjà prise, y compris comme alias | N1 |
 | `project_archived` | 409 | Modification d'un projet archivé | N1 |
 | `invalid_transition` | 409 | Transition non déclarée dans le workflow | N2 |

@@ -140,3 +140,23 @@ def test_owners_are_not_invited_directly(clock):
 def test_invitation_needs_an_email(clock):
     with pytest.raises(InvalidInvitationError):
         invitation(clock, email="pas-une-adresse")
+
+
+# Versions (concurrence optimiste, If-Match)
+
+
+def test_renaming_bumps_the_version_only_when_the_name_changes(clock):
+    workspace = Workspace.create(name="WebTech Solutions", created_by=ALICE, clock=clock)
+    assert workspace.version == 1
+    workspace.rename("  WebTech   Solutions ", clock)
+    assert workspace.version == 1
+    workspace.rename("WebTech Forge", clock)
+    assert (workspace.name, workspace.version) == ("WebTech Forge", 2)
+
+
+def test_changing_a_role_bumps_the_membership_version(clock):
+    membership = member(ALICE, Role.MEMBER, clock)
+    membership.change_role(Role.MEMBER)
+    assert membership.version == 1
+    membership.change_role(Role.ADMIN)
+    assert (membership.role, membership.version) == (Role.ADMIN, 2)

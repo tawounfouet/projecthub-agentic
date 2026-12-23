@@ -89,7 +89,7 @@ Le piège à éviter : lire le journal « à partir du dernier numéro de séque
 | Dates | `timestamptz`, stockées en UTC ; `date` pour les échéances |
 | Traçabilité des lignes | `created_at`, `updated_at`, et `created_by` quand c'est utile |
 | Espace de travail | `workspace_id uuid NOT NULL` sur toute table qui appartient à un espace, en tête des index composites |
-| Concurrence optimiste | Colonne `version int` sur les agrégats modifiés depuis l'interface (`work_item`, `project`) |
+| Concurrence optimiste | Colonne `version int` sur toute ligne qu'un `PATCH` modifie (`workspace`, `membership` depuis N0 ; `project`, `work_item`...) : l'API la renvoie en `ETag` et exige `If-Match` |
 | Textes longs | Markdown, en `text` |
 | Suppression | Pas de suppression physique des objets métier : statut `archived` ou `abandonne`. Les liens retirés sont marqués (`retired_at`), jamais effacés |
 | Extensions | `citext` (e-mails insensibles à la casse), `btree_gist` (contraintes d'exclusion) |
@@ -188,6 +188,7 @@ erDiagram
         uuid created_by FK
         timestamptz created_at
         timestamptz updated_at
+        int version
     }
     MEMBERSHIP {
         uuid id PK
@@ -195,6 +196,7 @@ erDiagram
         uuid user_id FK
         text role
         timestamptz joined_at
+        int version
     }
     INVITATION {
         uuid id PK

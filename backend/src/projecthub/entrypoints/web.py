@@ -16,6 +16,7 @@ from projecthub.shared.http import health
 from projecthub.shared.http.problem import install_problem_handlers
 from projecthub.shared.http.request_id import request_id_middleware
 from projecthub.shared.ratelimit import FailureLimiter
+from projecthub.workspace.interface import routes as workspace_routes
 
 
 class _StateClock:
@@ -62,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(identity_routes.router)
     app.include_router(identity_routes.me_router)
-    # Les autres routeurs (/v1/workspaces...) sont ajoutés ici au fil de N0.
+    app.include_router(workspace_routes.router)
 
     return app
 

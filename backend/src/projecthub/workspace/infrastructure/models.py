@@ -7,7 +7,16 @@ créé dans la migration 0006 (les triggers ne sont pas décrits par les modèle
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import CITEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,6 +44,7 @@ class WorkspaceRow(Base):
     created_by: Mapped[UUID] = mapped_column(ForeignKey("identity.user.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
 class MembershipRow(WorkspaceScoped, Base):
@@ -53,6 +63,7 @@ class MembershipRow(WorkspaceScoped, Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("identity.user.id", ondelete="CASCADE"))
     role: Mapped[str] = mapped_column(String(16))
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
 class InvitationRow(WorkspaceScoped, Base):
