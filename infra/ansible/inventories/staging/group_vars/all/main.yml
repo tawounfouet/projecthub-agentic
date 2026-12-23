@@ -1,0 +1,15 @@
+---
+# Recette. VM : hosts.<fournisseur>.yml ; domaine et compartiments : edge.yml (générés par Terraform) ;
+# les secrets de vault.yml (chiffré avec ansible-vault, voir ../../vault.example.yml).
+deploy_user: deploy
+acme_email: "{{ vault_acme_email }}"
+
+# Base Neon : chaîne fournie par « tofu -chdir=terraform/stacks/staging/edge output -raw database_url »
+# (pilote postgresql+psycopg).
+app_database_url: "{{ vault_database_url }}"
+app_resend_api_key: "{{ vault_resend_api_key }}"
+app_mail_from: "{{ vault_mail_from }}"
+app_registry_username: "{{ vault_registry_username | default('') }}"
+app_registry_token: "{{ vault_registry_token | default('') }}"
+
+app_noindex: true

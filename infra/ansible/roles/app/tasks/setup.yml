@@ -1,0 +1,57 @@
+---
+- name: Vérifier les variables obligatoires
+  ansible.builtin.assert:
+    that:
+      - app_database_url is match('^postgresql\\+psycopg://')
+      - app_resend_api_key | length > 0
+    fail_msg: >-
+      Variables manquantes : app_database_url (pilote postgresql+psycopg://) et
+      app_resend_api_key. Voir inventories/<env>/vault.example.yml.
+    quiet: true
+
+# Dossiers lisibles par le proxy installé sur la VM (Caddy, Nginx) et par l'utilisateur des
+# services systemd ; les secrets restent dans api.env (0600).
+- name: Créer l'arborescence de l'application
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0755"
+  loop:
+    - "{{ app_root }}"
+    - "{{ app_root }}/web"
+    - "{{ app_root }}/web/releases"
+    - "{{ app_root }}/web/maintenance"
+    - "{{ app_root }}/releases"
+
+- name: Écrire la page de maintenance
+  ansible.builtin.template:
+    src: maintenance.html.j2
+    dest: "{{ app_root }}/web/maintenance/index.html"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0644"
+
+- name: Écrire l'environnement de l'API
+  ansible.builtin.template:
+    src: api.env.j2
+    dest: "{{ app_root }}/api.env"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0600"
+  register: app_env_file
+  no_log: true
+
+- name: Vérifier si une version est déjà en service
+  ansible.builtin.stat:
+    path: "{{ app_root }}/VERSION"
+  register: app_release_marker
+
+# Le moteur avant le proxy : en passant d'un Caddy conteneurisé à un proxy installé sur la
+# VM, le conteneur doit avoir libéré les ports 80 et 443.
+- name: Configurer le moteur d'exécution
+  ansible.builtin.include_tasks: "runtime_{{ app_runtime }}.yml"
+
+- name: Configurer le proxy
+  ansible.builtin.include_tasks: "proxy_{{ 'container' if app_proxy_in_container | bool else app_proxy }}.yml"

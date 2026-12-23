@@ -32,3 +32,12 @@ frontend/dist/
 .vscode/*
 !.vscode/extensions.json
 .DS_Store
+
+# Infrastructure (repris de LearnHub)
+infra/terraform/backend.hcl
+infra/terraform/modules/**/.terraform.lock.hcl
+**/tfplan
+infra/ansible/tests/.render/
+infra/ansible/.migrate/
+frontend/playwright-report/
+frontend/test-results/

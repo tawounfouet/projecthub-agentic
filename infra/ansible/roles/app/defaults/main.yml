@@ -1,0 +1,68 @@
+---
+app_user: "{{ deploy_user | default('deploy') }}"
+app_root: /srv/projecthub
+app_domain_name: "{{ app_domain }}"
+app_acme_email: "{{ acme_email }}"
+app_caddy_image: caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf50056ea1246559fee
+
+# Variantes d'exécution (infra/README.md, « Variantes »).
+#   app_runtime : docker (Docker Compose, image GHCR) ou systemd (environnement Python par version)
+#   app_proxy   : caddy ou nginx (paquets nginx.org et module ACME)
+app_runtime: docker
+app_proxy: caddy
+# Docker + Caddy : Caddy tourne dans Docker Compose. Toute autre combinaison : proxy installé
+# sur la VM, qui joint l'API sur 127.0.0.1:8000.
+app_proxy_in_container: "{{ app_runtime == 'docker' and app_proxy == 'caddy' }}"
+app_api_upstream: "{{ 'api:8000' if app_proxy_in_container | bool else '127.0.0.1:8000' }}"
+app_web_root: "{{ '/srv/web' if app_proxy_in_container | bool else app_root ~ '/web' }}"
+
+# Mode systemd : utilisateur des services, version de uv, archive du dossier backend/
+# (-e app_backend_archive=<chemin>, construite par la CI avec git archive).
+app_service_user: projecthub
+app_uv_spec: uv
+app_backend_archive: ""
+# Image de l'API construite par la CI ; l'étiquette est le SHA du commit. Les workflows passent ce
+# nom d'après celui du dépôt (ghcr.io/<propriétaire>/<dépôt>-api) : il suit un renommage.
+app_image: ghcr.io/tawounfouet/projecthub-api
+# Identifiants du registre, si le paquet GHCR est privé.
+app_registry: ghcr.io
+app_registry_username: ""
+app_registry_token: ""
+
+# Fournis au déploiement : -e app_version=<sha> -e app_front_archive=<chemin>.
+app_version: ""
+app_front_archive: ""
+app_keep_releases: 5
+# Contrôles par le nom de domaine après déploiement. Désactivés pendant une bascule
+# (migrate.yml) : le domaine pointe encore vers l'ancien fournisseur.
+app_external_check: true
+
+# Mode maintenance : page 503 pour tout le site, sauf /healthz (bascule de
+# fournisseur, infra/README.md, « Bascule de fournisseur »). -e app_maintenance=true puis false.
+app_maintenance: false
+
+# Recette : ne pas laisser les moteurs de recherche indexer le site.
+app_noindex: false
+
+# Variables d'environnement de l'API (préfixe PROJECTHUB_, voir templates/api.env.j2).
+app_database_url: ""
+app_mail_from: "ProjectHub <no-reply@{{ app_domain }}>"
+app_resend_api_key: ""
+app_log_level: INFO
+
+# Politique de sécurité du contenu (CSP) du front, source unique security/csp.json (aussi appliquée
+# par `vite preview` dans les tests de bout en bout). {media} et {sentry} y désignent des origines
+# supplémentaires, vides en N0 (pas de stockage de fichiers ni de Sentry).
+app_csp_file: "{{ role_path }}/../../../../security/csp.json"
+app_csp_media_origin: ""
+app_csp_sentry_origin: ""
+app_content_security_policy: >-
+  {%- set ns = namespace(parts=[]) -%}
+  {%- for name, sources in (lookup('ansible.builtin.file', app_csp_file) | from_json).directives.items() -%}
+  {%- set values = sources | map('replace', '{media}', app_csp_media_origin)
+      | map('replace', '{sentry}', app_csp_sentry_origin) | select | list -%}
+  {%- set ns.parts = ns.parts + [([name] + values) | join(' ')] -%}
+  {%- endfor -%}
+  {{ ns.parts | join('; ') }}
+# Variables supplémentaires, ajoutées telles quelles.
+app_extra_env: {}

@@ -1,0 +1,13 @@
+# Copier en terraform.tfvars (ignoré par Git), ou exporter TF_VAR_<nom>.
+domain                = "projecthub.example"
+cloudflare_account_id = "<identifiant du compte Cloudflare>"
+cloudflare_zone_id    = "<identifiant de la zone>"
+
+# Jeton R2 du compartiment d'état (mêmes valeurs que dans backend.hcl).
+state_access_key = "<identifiant de la clé S3 R2>"
+state_secret_key = "<secret de la clé S3 R2>"
+
+# Fournisseur vers lequel pointe le domaine (bascule : infra/README.md).
+active_provider = "hetzner"
+
+# neon_org_id = "org-…"

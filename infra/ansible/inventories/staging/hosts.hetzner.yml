@@ -1,0 +1,21 @@
+# Généré par Terraform : make inventory ENV=staging PROVIDER=hetzner (ne pas modifier à la main).
+# Vide tant que l'environnement n'est pas créé chez ce fournisseur.
+all:
+  vars:
+    ph_environment: staging
+    infra_env: staging
+  children:
+    hetzner:
+      vars:
+        infra_provider: hetzner
+      children:
+        hetzner_app:
+          hosts: {}
+        hetzner_db:
+          hosts: {}
+    app:
+      children:
+        hetzner_app: {}
+    db:
+      children:
+        hetzner_db: {}

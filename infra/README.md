@@ -1,5 +1,254 @@
-# Infrastructure
+# ProjectHub - Infrastructure (IaC)
 
-Terraform (mise en place) et Ansible (déploiement), repris de LearnHub (ADR-003). Arrive en fin de N0, pour le déploiement en recette.
+Toute l'infrastructure est décrite dans ce dossier. Elle est **reprise de LearnHub** ([ADR-003](../docs/adr/ADR-003-reprise-socle-learnhub.md)) et adaptée à ProjectHub : un seul processus en N0 (`web`, l'API FastAPI), servi derrière Caddy avec le front. Architecture : [`docs/conception/ProjectHub-architecture.md`](../docs/conception/ProjectHub-architecture.md), section 9.
 
-Environnements : dev local (avec et sans Docker), preview (Vercel), recette (Neon), production (VPS Hetzner). Voir `docs/conception/ProjectHub-architecture.md`, section 9.
+> **État (N0)** : le code est prêt et vérifié en CI (format, validation, tests de contrat, lint, rendu des gabarits) ; la recette n'est pas encore créée, faute de comptes chez les fournisseurs. Les étapes ci-dessous la créent.
+
+| Outil | Rôle |
+| --- | --- |
+| **Terraform** (`terraform/`, compatible OpenTofu ≥ 1.10) | Crée les ressources. Un module de calcul par fournisseur, au **contrat commun** (mêmes entrées, même inventaire Ansible) ; une couche commune Cloudflare (`edge` : DNS, R2, et Neon pour la recette). |
+| **Ansible** (`ansible/`) | Configure les VM (durcissement, Docker, PostgreSQL, pgBackRest) et déploie chaque version (API, front, migrations, retour arrière automatique). Aucun rôle ne mentionne un fournisseur. |
+| **GitHub Actions** (`.github/workflows/infra.yml`, `deploy.yml`) | Contrôles et tests de contrat ; `plan` / `apply` / `destroy` à la demande ; déploiement de la recette à chaque fusion sur `main` (une fois la variable de dépôt `STAGING_PROVISIONED=true` définie ; avant, le workflow signale « recette non provisionnée » sans rien déployer) et de la production sur étiquette `v*`. |
+
+Fournisseurs de calcul : **Hetzner** (`fsn1`), **Azure** (`francecentral`), **AWS** (`eu-west-3`), **GCP** (`europe-west9`) et **DigitalOcean** (`fra1`), tous au même contrat. Hetzner est le fournisseur actif (D1), Azure le secours ; AWS, GCP et DigitalOcean sont prêts à l'emploi.
+
+## Environnements
+
+| | Recette (`staging`) | Production (`production`) | Répétition (`rehearsal`) |
+| --- | --- | --- | --- |
+| Adresse | `recette.<domaine>` | `app.<domaine>` | `repetition.<domaine>` |
+| VM applicative | `small` : Caddy, front et API | `small` | `small` |
+| Base | Neon (racine `edge`) | VM PostgreSQL `medium`, disque de 40 Go | Comme la production |
+| Sauvegardes | Historique Neon (6 h) | pgBackRest chiffré vers R2 | pgBackRest chiffré vers R2 |
+| Durée de vie | Permanent | Permanent | Le temps d'une répétition de bascule, puis `destroy` |
+
+Tailles abstraites (traduites par chaque module) : `small` = 2 vCPU, 4 Go ; `medium` = 4 vCPU, 8 Go. Hetzner : CX23 et CX33 ; Azure : Standard_B2als_v2 et Standard_B4als_v2 ; AWS : t3a.medium et c6a.xlarge ; GCP : e2-medium et e2-custom-4-8192 ; DigitalOcean : s-2vcpu-4gb et s-4vcpu-8gb.
+
+## Arborescence
+
+```text
+infra/
+├── Makefile                          raccourcis (make help)
+├── terraform/
+│   ├── backend.hcl.example           état Terraform dans R2, partagé par toutes les racines
+│   ├── modules/
+│   │   ├── compute-hetzner/          contrat commun ; tests/contract.tftest.hcl
+│   │   ├── compute-azure/            idem
+│   │   ├── compute-aws/              idem
+│   │   ├── compute-gcp/              idem
+│   │   ├── compute-digitalocean/     idem
+│   │   ├── inventory/                inventaire Ansible du contrat (utilisé par chaque module de calcul)
+│   │   └── edge/                     DNS Cloudflare, compartiments R2 ; tests/
+│   ├── stacks/<env>/<racine>/        racines : staging, production, rehearsal × hetzner, azure, aws, gcp, digitalocean, edge
+│   └── tests/check_contract.py       entrées et sorties identiques pour tous les modules de calcul
+└── ansible/
+    ├── playbooks/
+    │   ├── bootstrap.yml             premier passage, avec l'utilisateur initial du fournisseur
+    │   ├── site.yml                  configuration complète (idempotente)
+    │   ├── deploy.yml                déploiement d'une version
+    │   └── migrate.yml               bascule entre fournisseurs
+    ├── roles/{common,docker,postgres,app}/
+    ├── tests/render.yml              rendu des gabarits du rôle app, pour chaque variante
+    └── inventories/<env>/
+        ├── hosts.<fournisseur>.yml   VM (généré par Terraform)
+        ├── group_vars/all/edge.yml   domaine, compartiments, fournisseur actif (généré par Terraform)
+        ├── group_vars/all/main.yml   réglages de l'environnement
+        ├── group_vars/all/vault.yml  secrets, chiffrés (ansible-vault)
+        └── vault.example.yml         modèle du coffre
+```
+
+Chaque racine a son propre état (`<env>/<racine>/terraform.tfstate` dans R2). La racine `edge` lit les adresses de la racine du fournisseur désigné par `active_provider` et y fait pointer le domaine : **appliquer d'abord le fournisseur, puis `edge`**.
+
+## Première mise en place
+
+### 1. Comptes et jetons
+
+| Service | Ce qu'il faut créer |
+| --- | --- |
+| Hetzner Cloud | Un projet par environnement (conseillé) et un jeton API en lecture-écriture dans chacun. |
+| Cloudflare | Le domaine dans une zone Cloudflare. Un jeton API avec les droits *Zone › DNS › Edit* (sur la zone) et *Account › Workers R2 Storage › Edit*. |
+| Cloudflare R2 | Le compartiment d'état `projecthub-tfstate`, créé à la main en juridiction UE, et un jeton R2 *Object Read & Write* limité à ce compartiment (identifiant et secret S3). |
+| Neon | Une clé API (recette uniquement). |
+| Resend | Un domaine d'envoi vérifié et une clé API (e-mails de vérification, de connexion et d'invitation). |
+| Azure | Un abonnement, et une identité pour Terraform (voir ci-dessous). |
+| AWS (facultatif) | Un compte, et un rôle IAM assumable par GitHub (OIDC : fournisseur d'identité `token.actions.githubusercontent.com`, condition sur `repo:tawounfouet/projecthub-agentic:environment:<env>`). En local : un profil (`AWS_PROFILE`). |
+| GCP (facultatif) | Un projet par environnement, un compte de service et un fournisseur Workload Identity Federation pour GitHub (OIDC). En local : `gcloud auth application-default login`. |
+| DigitalOcean (facultatif) | Un jeton API personnel en lecture-écriture. |
+| SSH | Une paire de clés dédiée au déploiement : `ssh-keygen -t ed25519 -f projecthub-deploy -C deploy@projecthub`. |
+
+#### Identité Azure pour Terraform
+
+En CI, Terraform se connecte à Azure par **OIDC** (identité fédérée GitHub) : aucun secret n'est stocké. Une seule fois, avec `az` :
+
+```bash
+az ad app create --display-name projecthub-terraform            # noter appId
+az ad sp create --id <appId>
+# Une identité fédérée par environnement GitHub (staging, production, rehearsal) :
+az ad app federated-credential create --id <appId> --parameters '{
+  "name": "github-staging",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "repo:tawounfouet/projecthub-agentic:environment:staging",
+  "audiences": ["api://AzureADTokenExchange"]
+}'
+az role assignment create --assignee <appId> --role Contributor --scope /subscriptions/<abonnement>
+```
+
+`protect = true` (production) pose un verrou *CanNotDelete* sur le groupe de ressources : il faut en plus le droit `Microsoft.Authorization/locks/*` (rôle personnalisé, ou *Owner* sur un abonnement dédié). En local : `az login`, puis `export ARM_SUBSCRIPTION_ID=<abonnement>`.
+
+### 2. Créer les ressources (Terraform)
+
+```bash
+cd infra
+cp terraform/backend.hcl.example terraform/backend.hcl              # puis renseigner (dont les clés R2 de l'état)
+cp terraform/stacks/staging/hetzner/terraform.tfvars.example terraform/stacks/staging/hetzner/terraform.tfvars
+cp terraform/stacks/staging/edge/terraform.tfvars.example terraform/stacks/staging/edge/terraform.tfvars
+export HCLOUD_TOKEN=… CLOUDFLARE_API_TOKEN=… NEON_API_KEY=…
+# Clés R2 de l'état : dans backend.hcl et dans terraform.tfvars de la racine edge
+# (state_access_key, state_secret_key), jamais dans AWS_* (réservé à la racine aws).
+
+make init ENV=staging ROOT=hetzner && make plan ENV=staging ROOT=hetzner && make apply ENV=staging ROOT=hetzner
+make init ENV=staging ROOT=edge && make plan ENV=staging ROOT=edge && make apply ENV=staging ROOT=edge
+make inventory ENV=staging PROVIDER=hetzner                          # hosts.hetzner.yml et edge.yml, à committer
+```
+
+Les fichiers `terraform.tfvars` et `backend.hcl` sont ignorés par Git ; les variables `TF_VAR_<nom>` fonctionnent aussi. Avec Terraform plutôt qu'OpenTofu : ajouter `TF=terraform`.
+
+### 3. Secrets de l'application (coffre Ansible)
+
+```bash
+make galaxy
+cd ansible && ansible-vault create inventories/staging/group_vars/all/vault.yml   # clés : vault.example.yml
+```
+
+Le coffre est committé **chiffré** ; la CI refuse un coffre en clair. Pour la recette, la chaîne de connexion vient de `tofu -chdir=terraform/stacks/staging/edge output -raw database_url` (pilote `postgresql+psycopg`, `sslmode=require`).
+
+Secrets de l'API en N0 : la base (`vault_database_url` en recette ; `vault_postgres_app_password` en production et en répétition, la chaîne étant construite à partir de l'adresse privée de la VM PostgreSQL) et l'envoi des e-mails par Resend (`vault_resend_api_key`, `vault_mail_from` sur un domaine vérifié chez Resend). Les autres réglages de l'API (`templates/api.env.j2`) sont déduits de l'environnement : `PROJECTHUB_ENVIRONMENT=recette` (staging et rehearsal) ou `production`, adresse du site, cookie de session `Secure`.
+
+En production et en répétition, il faut aussi un jeton R2 *Object Read & Write* limité au compartiment `projecthub-<env>-backups` (pour pgBackRest) et une phrase de chiffrement des sauvegardes, **à conserver hors des serveurs** : sans elle, aucune restauration n'est possible.
+
+### 4. Configurer les VM (Ansible)
+
+```bash
+export ANSIBLE_VAULT_PASSWORD_FILE=~/.projecthub-vault-staging
+make bootstrap ENV=staging PROVIDER=hetzner   # une fois : utilisateur deploy, SSH réservé à deploy
+make site ENV=staging PROVIDER=hetzner        # système, Docker, PostgreSQL, application
+```
+
+`bootstrap` se connecte avec l'utilisateur initial du fournisseur (`bootstrap_user` dans l'inventaire : `root` chez Hetzner et DigitalOcean, `ubuntu` chez AWS, `lhadmin` chez Azure et GCP), reprend sa clé pour l'utilisateur `deploy` et ferme SSH aux autres comptes. Le passage suivant de `site` verrouille l'utilisateur initial s'il n'est pas `root`.
+
+### 5. Activer le déploiement continu
+
+Dans GitHub, *Settings › Environments*, créer `staging`, `production` (relecteurs obligatoires) et `rehearsal` :
+
+| Type | Nom | Valeur |
+| --- | --- | --- |
+| Secret | `DEPLOY_SSH_KEY` | Clé privée de déploiement |
+| Secret | `ANSIBLE_VAULT_PASSWORD` | Mot de passe du coffre de l'environnement |
+| Secret | `HCLOUD_TOKEN`, `CLOUDFLARE_API_TOKEN`, `NEON_API_KEY` (recette) | Jetons des fournisseurs (workflow *Infra*) |
+| Variable | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Identité Azure (OIDC, pas de secret) |
+| Variable | `AWS_ROLE_ARN` | Rôle IAM assumé par OIDC (racine `aws`) |
+| Variable | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `GCP_PROJECT_ID` | Identité GCP (OIDC) et projet (racine `gcp`) |
+| Secret | `DIGITALOCEAN_TOKEN` | Jeton DigitalOcean (racine `digitalocean`) |
+| Secret | `TF_STATE_ACCESS_KEY_ID`, `TF_STATE_SECRET_ACCESS_KEY` | Jeton R2 du compartiment d'état |
+| Variable | `DOMAIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `DEPLOY_SSH_PUBLIC_KEY` | Valeurs des `terraform.tfvars` |
+| Variable | `ACTIVE_PROVIDER` | Fournisseur actif (`hetzner` par défaut) ; même valeur que `active_provider` de la racine `edge` |
+| Variable | `SSH_ALLOWED_CIDRS` (facultatif) | Ex. `["203.0.113.10/32"]` |
+
+Si le paquet GHCR de l'image est privé, ajouter au coffre `vault_registry_username` et `vault_registry_token` (jeton `read:packages`).
+
+## Déployer
+
+- **Recette** : automatique après chaque CI verte sur `main`, une fois la variable de dépôt `STAGING_PROVISIONED=true` définie. Avant, le workflow *Déploiement* échoue en le disant (« recette non provisionnée ») : une absence de cible n'est jamais confondue avec un déploiement réussi.
+- **Production** : `git tag v0.1.0 && git push origin v0.1.0`, puis approbation dans GitHub.
+- **À la main** : workflow *Déploiement* (bouton *Run workflow*), ou `make deploy ENV=staging PROVIDER=hetzner VERSION=<sha> FRONT=front.tar.gz`.
+
+Une version est l'image `ghcr.io/<propriétaire>/<dépôt>-api:<sha>` (construite depuis `backend/Dockerfile`, le SHA inscrit dans `PROJECTHUB_RELEASE`) et l'archive du front (`npm run build`), qui contient `version.json`. Le workflow refuse un commit absent de `main` ou sans CI verte. Le playbook télécharge l'image, applique les migrations (`alembic upgrade head`), redémarre l'API, publie le front, puis contrôle `https://<domaine>/readyz` (l'API et la base répondent), la page d'accueil et le SHA servi par `version.json` ; le workflow vérifie aussi le SHA annoncé par `/healthz`. En cas d'échec, l'image et le front précédents sont remis en service. Les migrations ne sont pas annulées : chaque migration doit rester compatible avec la version précédente du code.
+
+Le proxy envoie à l'API `/v1/*`, `/healthz` et `/readyz` ; tout le reste est le front (repli sur `index.html`). Front et API partagent la même origine : ni CORS, ni cookie tiers.
+
+## Modifier l'infrastructure
+
+Workflow *Infra* (bouton *Run workflow*) : environnement, racine (`hetzner`, `azure`, `aws`, `gcp`, `digitalocean` ou `edge`), action (`plan`, `apply`, ou `destroy` pour `rehearsal` uniquement). Après un `apply`, si un fichier généré change (nouvelle adresse), lancer `make inventory` et le committer.
+
+Tests locaux, sans identifiants (fournisseurs simulés) : `make test` ; lint et syntaxe : `make check`.
+
+## Mode maintenance
+
+```bash
+cd ansible && ansible-playbook -i inventories/<env>/hosts.<fournisseur>.yml playbooks/site.yml -e app_maintenance=true
+```
+
+Le proxy (Caddy ou Nginx) sert alors une page 503 pour tout le site, sauf `/healthz`. Relancer avec `-e app_maintenance=false` pour revenir à la normale. Il sert pendant une bascule de fournisseur (voir plus bas).
+
+## Variantes d'exécution (facultatives)
+
+Par défaut, l'API tourne dans Docker Compose derrière Caddy. Deux réglages, dans `group_vars/all/main.yml` de l'environnement, changent le moteur et le proxy (décisions reprises de LearnHub) :
+
+| `app_runtime` | `app_proxy` | Fonctionnement |
+| --- | --- | --- |
+| `docker` (défaut) | `caddy` (défaut) | API et Caddy dans Docker Compose |
+| `docker` | `nginx` | API dans Docker (publiée sur `127.0.0.1:8000`), Nginx installé sur la VM |
+| `systemd` | `caddy` | API en service systemd (`projecthub-api`), Caddy installé sur la VM ; pas de Docker |
+| `systemd` | `nginx` | API en service systemd, Nginx installé sur la VM ; pas de Docker |
+
+- **systemd** : chaque version est un dossier `/srv/projecthub/releases/<sha>` (code de `backend/`, environnement Python 3.13 créé par `uv sync --frozen`, uv installe Python s'il manque) ; le lien `current` désigne la version en service. Le workflow *Déploiement* fournit l'archive du code (`git archive`) ; à la main : `-e app_backend_archive=<chemin>`.
+- **Nginx** : paquets de nginx.org (branche *mainline*) et module ACME officiel pour les certificats Let's Encrypt ; mêmes en-têtes, même repli SPA, même cache et même page de maintenance que le Caddyfile.
+- **Changer de variante** : modifier les deux réglages puis `make site` ; le rôle arrête l'ancien moteur ou l'ancien proxy. Le déploiement suivant remet la version en service avec le nouveau moteur.
+- **Pas de worker en N0** : un seul processus, l'API. Les processus `worker` et `scheduler` de l'architecture arrivent avec les tâches de fond (N4).
+- **Fichier `VERSION`** : `/srv/projecthub/VERSION` contient la version en service, quelle que soit la variante (lu par `deploy.yml` pour le retour arrière et par `migrate.yml`).
+
+Contrôles : la CI (workflow *Infra*) rend les gabarits de chaque variante (`tests/render.yml`) et valide les Caddyfile et fichiers Compose obtenus. Le workflow *Variantes* de LearnHub (VM de test créées chaque semaine pour chaque variante) n'est pas encore repris.
+
+## Sauvegardes (production, répétition)
+
+Dépôt pgBackRest : `/pgbackrest/<env>/<fournisseur>` dans le compartiment `projecthub-<env>-backups`. Un serveur restauré chez un autre fournisseur lit l'ancien chemin et archive dans le sien.
+
+```bash
+ssh deploy@<ip de la VM PostgreSQL>
+sudo -u postgres pgbackrest --stanza=projecthub info            # sauvegardes disponibles
+sudo systemctl start pgbackrest-full.service                  # sauvegarde complète immédiate
+systemctl list-timers 'pgbackrest-*'                          # prochaines exécutions
+```
+
+Restauration (serveur arrêté) : `sudo systemctl stop postgresql`, vider `/var/lib/postgresql/16/main`, puis `sudo -u postgres pgbackrest --stanza=projecthub --delta restore` (ajouter `--type=time --target="AAAA-MM-JJ HH:MM:SS+00"` pour un point précis), et `sudo systemctl start postgresql`.
+
+## Bascule entre fournisseurs
+
+Les deux fournisseurs partagent le coffre de l'environnement : la clé `vault_outbox_encryption_key` doit rester la même, sinon les e-mails encore en file dans la sauvegarde ne pourraient pas être déchiffrés par la cible.
+
+Procédure reprise de LearnHub, ici de Hetzner (`hetzner`) vers Azure (`azure`). Objectifs : 30 minutes d'interruption au plus, aucune donnée perdue. **À répéter d'abord sur `rehearsal`** (décision D4) ; les commandes sont les mêmes avec `ENV=production`.
+
+| Étape | Commande | Effet |
+| --- | --- | --- |
+| 1. La veille | `dns_ttl = 60` dans `stacks/<env>/edge/terraform.tfvars`, puis `make plan apply ENV=<env> ROOT=edge` | Le changement de DNS se propagera en une minute |
+| 2. Préparer la cible | `make init plan apply ENV=<env> ROOT=azure`, `make inventory ENV=<env> PROVIDER=azure`, `make bootstrap` et `make site` avec `PROVIDER=azure` | VM, PostgreSQL vide, application configurée chez Azure |
+| 3. Répéter | `make migrate ENV=<env> FROM=hetzner TO=azure PHASE=rehearse` | Dernière sauvegarde de la source restaurée sur la cible, même version déployée, tables comparées. La source continue de servir |
+| 4 à 6. Basculer les données | `make migrate ENV=<env> FROM=hetzner TO=azure PHASE=cutover` | Source en maintenance, API arrêtée, base en lecture seule, dernier journal archivé ; restauration finale sur la cible, sauvegarde complète dans son dépôt, déploiement ; **arrêt si une table diffère** |
+| 7. Basculer le DNS | `active_provider = "azure"` dans `stacks/<env>/edge/terraform.tfvars`, puis `make plan apply ENV=<env> ROOT=edge` ; variable GitHub `ACTIVE_PROVIDER` à `azure` | Le domaine pointe vers Azure |
+| Finaliser | `make migrate ENV=<env> FROM=hetzner TO=azure PHASE=finalize` | Certificat TLS obtenu par la cible, contrôles par le domaine |
+| 8. Sept jours plus tard | Remettre `dns_ttl = 1` (racine `edge`) ; détruire la racine de la source (`make destroy ENV=<env> ROOT=hetzner`, après `protect = false` en production) | Fin de la bascule |
+
+**Annuler** un `cutover` tant que le DNS n'a pas basculé : `make migrate ENV=<env> FROM=hetzner TO=azure PHASE=abort` remet la base de la source en écriture, quitte la maintenance et redémarre l'API.
+
+Points d'attention :
+
+- Le dépôt pgBackRest de la cible est remis à zéro pendant le `cutover` (il peut contenir l'historique d'un passage précédent chez ce fournisseur) ; la cible fait aussitôt une sauvegarde complète. Les sauvegardes de la source restent dans son propre dépôt.
+- Tant que le DNS pointe vers la source, la cible ne peut pas obtenir son certificat TLS : `finalize` redémarre Caddy pour qu'il le demande aussitôt.
+- Les migrations Alembic ne sont pas rejouées : la cible reçoit exactement la version et le schéma de la source.
+- **Perte du fournisseur actif** (source injoignable) : étape 2, puis `PHASE=recover` avec la version à remettre en service (`cd ansible && ansible-playbook -i … -i … playbooks/migrate.yml -e migrate_from=hetzner -e migrate_to=azure -e migrate_phase=recover -e app_version=<sha> -e app_front_archive=<archive>`) : la cible restaure la dernière sauvegarde disponible dans R2 et devient la base principale. Puis étape 7 et `finalize`. Perte de données de 5 minutes au plus (`archive_timeout`).
+
+## Choix et limites
+
+Les raisons détaillées sont dans les ADR de LearnHub (Terraform et Ansible, VM portables entre fournisseurs, Caddy sans répartiteur de charge, sauvegardes pgBackRest vers R2), reprises par l'[ADR-003](../docs/adr/ADR-003-reprise-socle-learnhub.md).
+
+- **Proxy Cloudflare désactivé** : Caddy gère lui-même le TLS. Pour l'activer, `proxied = true` dans le module `edge` et chiffrement SSL de la zone en *Full (strict)*.
+- **Fichiers de verrouillage des fournisseurs** : après le premier `make init`, lancer `tofu providers lock -platform=linux_amd64 -platform=darwin_arm64` dans chaque racine et committer `.terraform.lock.hcl`.
+
+
+## Verrous de fournisseurs et provenance
+
+Chaque racine exécutable sous `infra/terraform/stacks/<environnement>/<racine>` possède un `.terraform.lock.hcl` versionné. Les verrous couvrent Linux et macOS sur architectures AMD64 et ARM64. La CI lance `tofu init -lockfile=readonly`: une résolution implicite ou un verrou absent bloque le contrôle.
+
+Les collections Ansible sont fixées à une version exacte dans `infra/ansible/requirements.yml`. Ansible Core, ansible-lint et OpenTofu sont également installés avec une version exacte dans les workflows.
+
+Les images d'infrastructure critiques (Caddy, uv) sont référencées par digest. L'image de base de l'API (`python:3.13-slim`) ne l'est pas encore : à épingler, comme dans LearnHub, avant la production. Le contrôle automatique des épinglages de LearnHub (`scripts/check_supply_chain_pins.py`) n'est pas encore repris.

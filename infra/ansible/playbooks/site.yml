@@ -1,0 +1,20 @@
+---
+# Configuration complète et idempotente de l'environnement. Avec
+# -e app_version=… -e app_front_archive=…, déploie aussi une version.
+- name: Socle système
+  hosts: all
+  roles:
+    - common
+
+- name: Serveur PostgreSQL
+  hosts: db
+  roles:
+    - postgres
+
+- name: Serveur applicatif
+  hosts: app
+  roles:
+    # Moteur systemd (repris de LearnHub, ADR-003) : pas de Docker sur la VM.
+    - role: docker
+      when: app_runtime | default('docker') == 'docker'
+    - app
