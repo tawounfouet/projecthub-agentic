@@ -1,25 +1,31 @@
-"""Routes HTTP des espaces et de leurs membres (interfaces, section 3.2).
-
-Les invitations (`/invitations`, `/v1/invitations/{token}/accept`) arrivent avec l'issue #9.
-"""
+"""Routes HTTP des espaces, de leurs membres et des invitations (interfaces, section 3.2)."""
 
 import json
+import logging
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Path, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
-from projecthub.identity.api import get_user_summaries
+from projecthub.identity.api import find_user_id_by_email, get_user_summaries
+from projecthub.shared.email import EmailMessage
 from projecthub.shared.errors import NotFoundError, ValidationFailedError
 from projecthub.shared.http.idempotent import idempotent_request
 from projecthub.shared.http.pagination import Page, PageRequest, encode_cursor, page_request
 from projecthub.shared.http.versioning import parse_if_match, set_etag
 from projecthub.shared.idempotency import IdempotencyStore
+from projecthub.shared.tenancy import bind_workspace
 from projecthub.shared.uow import UnitOfWork
+from projecthub.workspace.application.invitations import (
+    accept_invitation,
+    invitation_email,
+    invite,
+    revoke_invitation,
+)
 from projecthub.workspace.application.workspaces import (
     change_member_role,
     create_workspace,
@@ -28,17 +34,22 @@ from projecthub.workspace.application.workspaces import (
     require_role,
 )
 from projecthub.workspace.domain.errors import LastOwnerError
+from projecthub.workspace.domain.invitation import Invitation
 from projecthub.workspace.domain.role import Role
 from projecthub.workspace.domain.workspace import Membership, Workspace
 from projecthub.workspace.infrastructure.repositories import (
     Position,
+    SqlInvitationRepository,
     SqlMembershipRepository,
     SqlWorkspaceRepository,
     is_owner_rule_violation,
 )
 from projecthub.workspace.interface.dependencies import CurrentUser, CurrentWorkspace, Uow
 
+logger = logging.getLogger("projecthub.workspace")
+
 router = APIRouter(prefix="/v1/workspaces", tags=["espaces"])
+invitations_router = APIRouter(prefix="/v1/invitations", tags=["espaces"])
 
 Pagination = Annotated[PageRequest, Depends(page_request)]
 IfMatch = Annotated[str | None, Header(alias="If-Match")]
@@ -273,3 +284,168 @@ async def delete_member(user_id: UUID, scope: CurrentWorkspace) -> Response:
     )
     await _commit(scope.uow)
     return Response(status_code=204)
+
+
+# Invitations
+
+
+class InvitationOut(BaseModel):
+    id: UUID
+    email: str
+    role: Role
+    invited_by: UUID
+    created_at: datetime
+    expires_at: datetime
+
+    @classmethod
+    def of(cls, invitation: Invitation) -> "InvitationOut":
+        return cls(
+            id=invitation.id,
+            email=invitation.email,
+            role=invitation.role,
+            invited_by=invitation.invited_by,
+            created_at=invitation.created_at,
+            expires_at=invitation.expires_at,
+        )
+
+
+class InviteBody(BaseModel):
+    email: str = Field(max_length=320, examples=["grace@exemple.fr"])
+    role: Role = Field(default=Role.MEMBER, description="admin, member ou guest")
+
+
+class _WorkspaceMembers:
+    """« Cette adresse est-elle déjà celle d'un membre ? », pour l'espace de la requête."""
+
+    def __init__(self, uow: UnitOfWork, workspace_id: UUID) -> None:
+        self._uow = uow
+        self._workspace_id = workspace_id
+
+    async def is_member(self, email: str) -> bool:
+        user_id = await find_user_id_by_email(self._uow.session, email)
+        if user_id is None:
+            return False
+        memberships = SqlMembershipRepository(self._uow.session)
+        return await memberships.get(self._workspace_id, user_id) is not None
+
+
+async def _send_later(request: Request, message: EmailMessage) -> None:
+    try:
+        await request.app.state.email_sender.send(message)
+    except Exception:
+        logger.exception("Échec de l'envoi d'une invitation")
+
+
+def _invitation_position(cursor: dict | None) -> Position | None:
+    if cursor is None:
+        return None
+    try:
+        return datetime.fromisoformat(cursor["created_at"]), UUID(cursor["id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValidationFailedError("Curseur de pagination invalide.") from exc
+
+
+@router.get("/{ws}/invitations", response_model=Page[InvitationOut])
+async def list_invitations(
+    scope: CurrentWorkspace, request: Request, page: Pagination
+) -> Page[InvitationOut]:
+    """Invitations en attente (ni acceptées, ni révoquées, ni expirées)."""
+    require_role(scope.role, Role.ADMIN)
+    items = await SqlInvitationRepository(scope.uow.session).page_pending(
+        now=request.app.state.clock.now(),
+        limit=page.limit,
+        after=_invitation_position(page.cursor),
+    )
+    next_cursor = None
+    if items and len(items) == page.limit:
+        last = items[-1]
+        next_cursor = encode_cursor({"created_at": last.created_at.isoformat(), "id": str(last.id)})
+    return Page(data=[InvitationOut.of(i) for i in items], next_cursor=next_cursor)
+
+
+@router.post("/{ws}/invitations", status_code=201, response_model=InvitationOut)
+async def post_invitation(
+    body: InviteBody, scope: CurrentWorkspace, request: Request, background: BackgroundTasks
+) -> Response:
+    """Invite par e-mail. L'e-mail part après le commit. Accepte `Idempotency-Key` : une
+    requête rejouée ne renvoie pas d'e-mail."""
+    require_role(scope.role, Role.ADMIN)
+    state = request.app.state
+    store = IdempotencyStore(scope.uow.session, state.clock)
+    idem = await idempotent_request(request, store, scope=f"user:{scope.user.id}")
+    if idem is not None and (replay := await idem.replay()) is not None:
+        return replay
+
+    limiter_key = f"invitations|{scope.workspace_id}"
+    state.invitation_limiter.check(limiter_key)
+    sent = await invite(
+        workspace_id=scope.workspace_id,
+        actor_id=scope.user.id,
+        actor_role=scope.role,
+        email=body.email,
+        role=body.role,
+        invitations=SqlInvitationRepository(scope.uow.session),
+        members=_WorkspaceMembers(scope.uow, scope.workspace_id),
+        clock=state.clock,
+    )
+    workspace = await _workspace(scope.uow, scope.workspace_id)
+    payload = InvitationOut.of(sent.invitation).model_dump(mode="json")
+    if idem is not None:
+        await idem.remember(201, payload)
+    await scope.uow.commit()
+    state.invitation_limiter.record_failure(limiter_key)
+
+    background.add_task(
+        _send_later,
+        request,
+        invitation_email(
+            sent.invitation,
+            token=sent.token,
+            workspace_name=workspace.name,
+            inviter_name=scope.user.display_name,
+            app_base_url=state.settings.app_base_url,
+        ),
+    )
+    response = JSONResponse(payload, status_code=201)
+    response.headers["Location"] = f"/v1/workspaces/{scope.slug}/invitations/{sent.invitation.id}"
+    return response
+
+
+@router.delete("/{ws}/invitations/{invitation_id}", status_code=204)
+async def delete_invitation(
+    invitation_id: UUID, scope: CurrentWorkspace, request: Request
+) -> Response:
+    """Révoque une invitation ; le lien envoyé ne fonctionne plus."""
+    await revoke_invitation(
+        invitation_id,
+        scope.role,
+        invitations=SqlInvitationRepository(scope.uow.session),
+        clock=request.app.state.clock,
+    )
+    await scope.uow.commit()
+    return Response(status_code=204)
+
+
+@invitations_router.post("/{token}/accept", response_model=WorkspaceOut)
+async def post_accept_invitation(
+    token: Annotated[str, Path(max_length=256)],
+    request: Request,
+    user: CurrentUser,
+    uow: Uow,
+    response: Response,
+) -> WorkspaceOut:
+    """Accepte une invitation : l'utilisateur connecté doit être celui de l'adresse invitée.
+    Déjà membre, il garde son rôle ; l'invitation est simplement consommée."""
+    acceptance = await accept_invitation(
+        token,
+        user_id=user.id,
+        user_email=user.email,
+        invitations=SqlInvitationRepository(uow.session),
+        memberships=SqlMembershipRepository(uow.session),
+        enter_workspace=lambda workspace_id: bind_workspace(uow.session, workspace_id),
+        clock=request.app.state.clock,
+    )
+    workspace = await _workspace(uow, acceptance.invitation.workspace_id)
+    await uow.commit()
+    set_etag(response, workspace.version)
+    return WorkspaceOut.of(workspace, acceptance.membership.role)

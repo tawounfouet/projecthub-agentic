@@ -18,6 +18,7 @@ from sqlalchemy.pool import NullPool
 from projecthub.shared.clock import FixedClock
 from projecthub.shared.ids import new_id
 from projecthub.shared.tenancy import bind_workspace
+from projecthub.workspace.domain.errors import InvitationPendingError
 from projecthub.workspace.domain.invitation import Invitation
 from projecthub.workspace.domain.role import Role
 from projecthub.workspace.domain.workspace import Membership, Workspace
@@ -198,7 +199,8 @@ async def test_only_one_pending_invitation_per_email(engine):
         invitations = SqlInvitationRepository(session)
         first = invite("invite@exemple.fr", "a" * 64)
         await invitations.add(first)
-        with pytest.raises(IntegrityError):
+        # L'index unique partiel refuse la seconde ; le dépôt la traduit en erreur métier.
+        with pytest.raises(InvitationPendingError):
             async with session.begin_nested():
                 await invitations.add(invite("INVITE@exemple.fr", "b" * 64))
 

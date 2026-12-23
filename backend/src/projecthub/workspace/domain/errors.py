@@ -30,3 +30,13 @@ class InvitationUnavailableError(ConflictError):
 class SlugAlreadyUsedError(ConflictError):
     code = "slug_already_used"
     title = "Cet identifiant d'espace est déjà pris"
+
+
+class AlreadyMemberError(ConflictError):
+    code = "already_member"
+    title = "Cette personne est déjà membre de l'espace"
+
+
+class InvitationPendingError(ConflictError):
+    code = "invitation_pending"
+    title = "Une invitation est déjà en attente pour cette adresse"

@@ -63,6 +63,14 @@ class Invitation:
             revoked_at=None,
         )
 
+    def addressed_to(self, email: str) -> bool:
+        """L'invitation ne vaut que pour l'adresse invitée (casse ignorée) : un lien transféré
+        ne fait entrer personne d'autre."""
+        return self.email.strip().casefold() == email.strip().casefold()
+
+    def is_expired(self, clock: Clock) -> bool:
+        return clock.now() >= self.expires_at
+
     def is_pending(self, clock: Clock) -> bool:
         return (
             self.accepted_at is None and self.revoked_at is None and clock.now() < self.expires_at
@@ -73,6 +81,14 @@ class Invitation:
         if not self.is_pending(clock):
             raise InvitationUnavailableError()
         self.accepted_at = clock.now()
+
+    def close_if_expired(self, clock: Clock) -> bool:
+        """Une invitation expirée jamais utilisée est close (révoquée) pour libérer l'adresse :
+        l'index unique ne tolère qu'une invitation ouverte par adresse et par espace."""
+        if self.accepted_at is None and self.revoked_at is None and self.is_expired(clock):
+            self.revoked_at = clock.now()
+            return True
+        return False
 
     def revoke(self, clock: Clock) -> None:
         if self.accepted_at is not None:
