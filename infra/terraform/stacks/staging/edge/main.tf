@@ -26,6 +26,7 @@ data "terraform_remote_state" "compute" {
   }
 }
 
+# Pas de compartiment de fichiers en N0 (les preuves des exécutions arrivent en N5).
 module "edge" {
   source = "../../../modules/edge"
 
@@ -36,7 +37,6 @@ module "edge" {
   ipv4               = data.terraform_remote_state.compute.outputs.app_public_ipv4
   ipv6               = data.terraform_remote_state.compute.outputs.app_public_ipv6
   ttl                = var.dns_ttl
-  # Pas de compartiment de fichiers en N0 (les preuves arrivent en N5).
   buckets            = []
   media_cors_origins = []
 }
