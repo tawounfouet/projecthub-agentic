@@ -140,7 +140,7 @@ async def test_only_owners_touch_ownership(space, target, new_role):
 async def test_admins_cannot_remove_an_owner(space):
     workspace, _, memberships = space
     with pytest.raises(ForbiddenError):
-        await remove_member(workspace.id, Role.ADMIN, OWNER, memberships=memberships)
+        await remove_member(workspace.id, ADMIN, Role.ADMIN, OWNER, memberships=memberships)
 
 
 async def test_the_last_owner_stays(space):
@@ -155,7 +155,7 @@ async def test_the_last_owner_stays(space):
             memberships=memberships,
         )
     with pytest.raises(LastOwnerError):
-        await remove_member(workspace.id, Role.OWNER, OWNER, memberships=memberships)
+        await remove_member(workspace.id, OWNER, Role.OWNER, OWNER, memberships=memberships)
 
 
 async def test_an_owner_can_hand_over_ownership(space):
@@ -173,7 +173,7 @@ async def test_an_owner_can_hand_over_ownership(space):
 async def test_unknown_member_and_stale_version(space):
     workspace, _, memberships = space
     with pytest.raises(NotFoundError):
-        await remove_member(workspace.id, Role.OWNER, UUID(int=0), memberships=memberships)
+        await remove_member(workspace.id, OWNER, Role.OWNER, UUID(int=0), memberships=memberships)
     with pytest.raises(VersionConflictError):
         await change_member_role(
             workspace.id,
@@ -183,3 +183,18 @@ async def test_unknown_member_and_stale_version(space):
             expected_version=3,
             memberships=memberships,
         )
+
+
+@pytest.mark.parametrize("role", [Role.MEMBER, Role.GUEST, Role.ADMIN])
+async def test_anyone_can_leave(space, role):
+    workspace, _, memberships = space
+    leaver = next(m for m in memberships.items.values() if m.user_id == MEMBER)
+    leaver.role = role
+    await remove_member(workspace.id, MEMBER, role, MEMBER, memberships=memberships)
+    assert MEMBER not in {m.user_id for m in memberships.items.values()}
+
+
+async def test_leaving_does_not_let_a_member_remove_someone_else(space):
+    workspace, _, memberships = space
+    with pytest.raises(ForbiddenError):
+        await remove_member(workspace.id, MEMBER, Role.MEMBER, ADMIN, memberships=memberships)

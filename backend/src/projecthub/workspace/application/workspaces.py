@@ -4,7 +4,8 @@ Droits (interfaces, section 3.2) :
 - créer un espace : tout utilisateur connecté, qui en devient propriétaire ;
 - voir l'espace : `guest` ; voir les membres : `member` ;
 - renommer l'espace, changer un rôle, retirer un membre : `admin` ;
-- toucher à un propriétaire, ou nommer quelqu'un propriétaire : `owner` seulement.
+- toucher à un propriétaire, ou nommer quelqu'un propriétaire : `owner` seulement ;
+- quitter l'espace (se retirer soi-même) : tout membre, sauf le dernier propriétaire.
 
 L'appartenance de l'utilisateur (`actor`) est résolue avant, par l'interface : un utilisateur
 qui n'est pas membre n'arrive jamais jusqu'ici (il reçoit `404 not_found`).
@@ -115,13 +116,19 @@ async def change_member_role(
 
 async def remove_member(
     workspace_id: UUID,
+    actor_id: UUID,
     actor_role: Role,
     user_id: UUID,
     *,
     memberships: MembershipRepository,
 ) -> None:
-    require_role(actor_role, Role.ADMIN)
+    """Retire un membre (`admin`), ou retire l'utilisateur lui-même : chacun peut quitter un
+    espace, quel que soit son rôle, tant qu'il n'en est pas le dernier propriétaire."""
+    leaving = actor_id == user_id
+    if not leaving:
+        require_role(actor_role, Role.ADMIN)
     members, target = await _locked_target(workspace_id, user_id, memberships)
-    _require_owner_power(actor_role, target, None)
+    if not leaving:
+        _require_owner_power(actor_role, target, None)
     check_owner_remains(members, target, None)
     await memberships.remove(target)

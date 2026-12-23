@@ -309,3 +309,18 @@ def test_the_last_owner_can_neither_be_demoted_nor_removed(people, add_member):
     assert alice.client.delete(me).status_code == 204
     assert members_of(bob, "propriete")["bob@exemple.fr"]["role"] == "owner"
     assert len(members_of(bob, "propriete")) == 1
+
+
+def test_any_member_can_leave_but_not_the_last_owner(people, add_member):
+    """Quitter un espace : `DELETE /members/{son propre id}`, quel que soit le rôle."""
+    alice, gus, mia = people("alice"), people("gus"), people("mia")
+    alice.create("Départs", slug="departs")
+    add_member("departs", gus, "guest")
+    add_member("departs", mia, "member")
+    base = "/v1/workspaces/departs"
+
+    assert gus.client.delete(f"{base}/members/{gus.id}").status_code == 204
+    assert_problem(gus.client.get(base), 404, "not_found")
+    assert_problem(mia.client.delete(f"{base}/members/{alice.id}"), 403, "forbidden")
+    assert_problem(alice.client.delete(f"{base}/members/{alice.id}"), 409, "last_owner")
+    assert set(members_of(alice, "departs")) == {"alice@exemple.fr", "mia@exemple.fr"}

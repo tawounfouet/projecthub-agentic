@@ -262,9 +262,11 @@ async def patch_member(
 
 @router.delete("/{ws}/members/{user_id}", status_code=204)
 async def delete_member(user_id: UUID, scope: CurrentWorkspace) -> Response:
-    """Retire un membre ; refusé pour le dernier propriétaire."""
+    """Retire un membre (`admin`), ou quitte l'espace quand `user_id` est le sien (tout rôle).
+    Refusé pour le dernier propriétaire."""
     await remove_member(
         scope.workspace_id,
+        scope.user.id,
         scope.role,
         user_id,
         memberships=SqlMembershipRepository(scope.uow.session),

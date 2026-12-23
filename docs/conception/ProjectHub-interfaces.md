@@ -131,7 +131,7 @@ Toutes les routes ci-dessous, sauf `/v1/auth/*` et `/v1/me`, sont préfixées pa
 | `PATCH` | `/v1/workspaces/{ws}` | Nom | `admin` |
 | `GET` | `/members` | Membres | `member` |
 | `PATCH` | `/members/{user_id}` | Change le rôle | `admin` (`owner` pour toucher un `owner`) |
-| `DELETE` | `/members/{user_id}` | Retire un membre ; refusé pour le dernier `owner` | `admin` |
+| `DELETE` | `/members/{user_id}` | Retire un membre, ou quitte l'espace quand `user_id` est le sien ; refusé pour le dernier `owner` | `admin` (aucun pour se retirer soi-même) |
 | `GET` | `/invitations` | Invitations en attente | `admin` |
 | `POST` | `/invitations` | Invite par e-mail avec un rôle | `admin` |
 | `DELETE` | `/invitations/{id}` | Révoque | `admin` |
